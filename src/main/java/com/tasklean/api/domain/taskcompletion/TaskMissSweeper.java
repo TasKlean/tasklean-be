@@ -1,6 +1,10 @@
 package com.tasklean.api.domain.taskcompletion;
 
 import com.tasklean.api.config.TaskSweepProperties;
+import com.tasklean.api.domain.auditlog.AuditAction;
+import com.tasklean.api.domain.auditlog.AuditChanges;
+import com.tasklean.api.domain.auditlog.AuditEntityType;
+import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.task.RecurrenceSchedule;
 import com.tasklean.api.domain.task.RecurrenceType;
 import com.tasklean.api.domain.task.TaskAssignmentReset;
@@ -29,6 +33,9 @@ import java.util.Set;
  * <p>Its own component rather than a method on {@link TaskCompletionService} for the same reason as
  * {@code UploadSweeper}: the work is per-task and each task commits on its own, so one chore that
  * cannot be swept costs that chore and not the run.
+ *
+ * <p>Each round written off is filed on the chore's trail with no actor behind it. Nobody decided
+ * this one - the day passed - so the entry names the household and the chore and no member.
  */
 @Slf4j
 @Component
@@ -43,6 +50,7 @@ public class TaskMissSweeper {
     private final TaskCompletionRepository taskCompletionRepository;
     private final RecurrenceSchedule recurrenceSchedule;
     private final TaskAssignmentReset assignmentReset;
+    private final AuditLogService auditLogService;
     private final TaskSweepProperties properties;
     private final Clock clock;
 
@@ -54,6 +62,7 @@ public class TaskMissSweeper {
                            TaskCompletionRepository taskCompletionRepository,
                            RecurrenceSchedule recurrenceSchedule,
                            TaskAssignmentReset assignmentReset,
+                           AuditLogService auditLogService,
                            TaskSweepProperties properties,
                            Clock clock,
                            PlatformTransactionManager transactionManager) {
@@ -61,6 +70,7 @@ public class TaskMissSweeper {
         this.taskCompletionRepository = taskCompletionRepository;
         this.recurrenceSchedule = recurrenceSchedule;
         this.assignmentReset = assignmentReset;
+        this.auditLogService = auditLogService;
         this.properties = properties;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -110,6 +120,11 @@ public class TaskMissSweeper {
                 // Written before the hand-back below, which clears the field it reads:
                 // attributed after it, a miss would name whoever comes next, not who let it pass.
                 taskCompletionRepository.save(missFor(task, due));
+                // One entry per round, as the history keeps one row per round: a reader has to see
+                // that three went by, and the round each one names is what tells them apart.
+                auditLogService.recordEvent(AuditEntityType.TASK, task.getIdTask(),
+                        AuditAction.TASK_MISSED, "Task \"" + task.getName() + "\" missed",
+                        task.getGroup(), AuditChanges.create().value("dueDate", due));
                 written++;
             }
             // A round ending hands the chore back however it ended, so a missed one goes to its

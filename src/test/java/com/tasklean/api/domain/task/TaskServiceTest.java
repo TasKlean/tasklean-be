@@ -163,8 +163,12 @@ class TaskServiceTest {
     }
 
     private AuditChanges capturedChanges() {
+        return capturedChanges(AuditAction.UPDATE);
+    }
+
+    private AuditChanges capturedChanges(AuditAction action) {
         ArgumentCaptor<AuditChanges> changes = ArgumentCaptor.forClass(AuditChanges.class);
-        verify(auditLogService).recordEvent(eq(AuditEntityType.TASK), eq(1L), eq(AuditAction.UPDATE),
+        verify(auditLogService).recordEvent(eq(AuditEntityType.TASK), eq(1L), eq(action),
                 any(), any(), changes.capture());
         return changes.getValue();
     }
@@ -739,7 +743,9 @@ class TaskServiceTest {
         // Archiving is not deleting: the task leaves the board but its history still counts.
         assertThat(savedTask().getStatus()).isEqualTo(TaskStatus.ARCHIVED);
         assertThat(savedTask().getIsActive()).isTrue();
-        assertThat(capturedChanges().entries())
+        // Its own action rather than a generic UPDATE, so a feed can show "archived" without
+        // reading the changed fields to find out which update this was.
+        assertThat(capturedChanges(AuditAction.TASK_ARCHIVED).entries())
                 .containsExactly(new AuditFieldChange("status", "TODO", "ARCHIVED"));
     }
 
@@ -753,7 +759,7 @@ class TaskServiceTest {
         taskService.archiveTask("tsk-1");
 
         // An empty AuditChanges writes nothing, so archiving twice leaves one entry, not two.
-        assertThat(capturedChanges().entries()).isEmpty();
+        assertThat(capturedChanges(AuditAction.TASK_ARCHIVED).entries()).isEmpty();
     }
 
     @Test

@@ -6,6 +6,7 @@ import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditChanges;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
+import com.tasklean.api.domain.auditlog.AuditFieldChange;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.groupmember.GroupMember;
@@ -44,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -92,6 +94,13 @@ class TaskCompletionServiceTest {
                 .user(User.builder().idUser(CALLER_USER_ID).name("Bob").build())
                 .group(Group.builder().idGroup(GROUP_ID).build())
                 .build();
+    }
+
+    private AuditChanges capturedChanges(AuditAction action) {
+        ArgumentCaptor<AuditChanges> changes = ArgumentCaptor.forClass(AuditChanges.class);
+        verify(auditLogService).recordEvent(eq(AuditEntityType.TASK), eq(TASK_ID), eq(action),
+                any(), any(), changes.capture());
+        return changes.getValue();
     }
 
     private Task task() {
@@ -348,6 +357,29 @@ class TaskCompletionServiceTest {
     }
 
     @Test
+    void complete_always_namesTheRoundOnTheTrail() {
+        complete(task());
+
+        // The entry no longer carries the completion's id, and its own timestamp cannot stand in:
+        // a chore is recordable early and late, so the two differ exactly when it matters.
+        assertThat(capturedChanges(AuditAction.COMPLETE).entries())
+                .containsExactly(AuditFieldChange.shown("dueDate", null, DUE));
+    }
+
+    @Test
+    void complete_undatedOneOff_stillRecordsTheEntryWithNoRound() {
+        Task undated = task();
+        undated.setNextDueDate(null);
+
+        complete(undated);
+
+        // There is no round to name, and an empty set of changes writes no entry at all - so this
+        // must pass none rather than an empty one, or a one-off would audit as nothing.
+        verify(auditLogService).recordEvent(eq(AuditEntityType.TASK), eq(TASK_ID),
+                eq(AuditAction.COMPLETE), any(), any(), isNull());
+    }
+
+    @Test
     void complete_oneOffChore_isFinishedRatherThanRescheduled() {
         TaskCompletionResponse response = complete(task());
 
@@ -418,8 +450,12 @@ class TaskCompletionServiceTest {
         // having come round - so the schedule moves on exactly as it does for a done one.
         assertThat(saved().getOutcome()).isEqualTo(TaskOutcome.SKIPPED);
         assertThat(savedTask().getNextDueDate()).isEqualTo(DUE.plusDays(1));
-        verify(auditLogService).recordEvent(eq(AuditEntityType.TASK_COMPLETION), eq(99L),
-                eq(AuditAction.TASK_SKIPPED), any(), any());
+        // On the chore, not on the row the skip wrote: a round has no CREATE entry of its own,
+        // so on its own id it would be invisible to every member but the one who skipped it.
+        verify(auditLogService).recordEvent(eq(AuditEntityType.TASK), eq(TASK_ID),
+                eq(AuditAction.TASK_SKIPPED), any(), any(), any());
+        assertThat(capturedChanges(AuditAction.TASK_SKIPPED).entries())
+                .containsExactly(AuditFieldChange.shown("dueDate", null, DUE));
     }
 
     @Test
@@ -572,8 +608,10 @@ class TaskCompletionServiceTest {
         assertThat(savedTask().getNextDueDate()).isEqualTo(DUE);
         assertThat(savedTask().getStatus()).isEqualTo(TaskStatus.TODO);
         assertThat(response.getTaskStatus()).isEqualTo(TaskStatus.TODO);
-        verify(auditLogService).recordEvent(eq(AuditEntityType.TASK_COMPLETION), eq(99L),
-                eq(AuditAction.COMPLETION_UNDONE), any(), any());
+        // The round taken back, which the entry's own timestamp cannot say: an undo happens
+        // whenever somebody notices, not on the day the round was for.
+        assertThat(capturedChanges(AuditAction.COMPLETION_UNDONE).entries())
+                .containsExactly(AuditFieldChange.shown("dueDate", null, DUE));
     }
 
     @Test
@@ -592,6 +630,27 @@ class TaskCompletionServiceTest {
         // Undo restores the schedule, not the assignment: the record cannot tell a round somebody
         // was given from one they picked up, so the chore goes back to whose it is.
         assertThat(savedTask().getAssignedTo().getIdGroupMember()).isEqualTo(OWNER_MEMBER_ID);
+    }
+
+    @Test
+    void undo_repeatingChoreHandedBack_recordsItAsARoundEndingDoes() {
+        TaskCompletion entry = entry(99L, DUE);
+        Task task = repeating();
+        task.setDefaultAssignee(member(OWNER_MEMBER_ID));
+        task.setAssignedTo(member(CALLER_MEMBER_ID));
+        when(taskCompletionRepository.findDetailedByIdTaskCompletion(99L)).thenReturn(Optional.of(entry));
+        locked(task);
+        when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(entry));
+        when(taskCompletionRepository.save(entry)).thenReturn(entry);
+
+        taskCompletionService.undo(99L);
+
+        // The chore changed hands here exactly as it does when a round is recorded, so the trail
+        // must say so down this path too - undoing a cover is not a silent reassignment.
+        ArgumentCaptor<AuditChanges> changes = ArgumentCaptor.forClass(AuditChanges.class);
+        verify(auditLogService).recordEvent(eq(AuditEntityType.TASK), eq(TASK_ID),
+                eq(AuditAction.TASK_ASSIGNED), any(), any(), changes.capture());
+        assertThat(changes.getValue().fields()).containsExactly("assignedToUid");
     }
 
     @Test

@@ -4,6 +4,8 @@ import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.task.Task;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDateTime;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -73,6 +75,16 @@ class AuditChangesTest {
     void track_equalValues_namesNothing() {
         assertThat(AuditChanges.create().track("categoryId", 3L, 3L).fields()).isEmpty();
         assertThat(AuditChanges.create().track("categoryId", null, null).fields()).isEmpty();
+    }
+
+    @Test
+    void value_aStandaloneFact_keepsTheValueWithNothingItMovedFrom() {
+        // An event rather than an edit: the round a chore was recorded against moved from nothing,
+        // and the reader needs the value itself to render the entry at all.
+        AuditChanges changes = AuditChanges.create().value("dueDate", LocalDateTime.parse("2026-11-24T09:00"));
+
+        assertThat(changes.entries())
+                .containsExactly(new AuditFieldChange("dueDate", null, "2026-11-24T09:00"));
     }
 
     @Test

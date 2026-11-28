@@ -1,6 +1,11 @@
 package com.tasklean.api.domain.taskcompletion;
 
 import com.tasklean.api.config.TaskSweepProperties;
+import com.tasklean.api.domain.auditlog.AuditAction;
+import com.tasklean.api.domain.auditlog.AuditChanges;
+import com.tasklean.api.domain.auditlog.AuditEntityType;
+import com.tasklean.api.domain.auditlog.AuditFieldChange;
+import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.task.RecurrenceSchedule;
@@ -49,6 +54,9 @@ class TaskMissSweeperTest {
     private TaskCompletionRepository taskCompletionRepository;
 
     @Mock
+    private AuditLogService auditLogService;
+
+    @Mock
     private PlatformTransactionManager transactionManager;
 
     @Spy
@@ -65,7 +73,7 @@ class TaskMissSweeperTest {
     @BeforeEach
     void setUp() {
         sweeper = new TaskMissSweeper(taskRepository, taskCompletionRepository, recurrenceSchedule,
-                assignmentReset, properties, clock, transactionManager);
+                assignmentReset, auditLogService, properties, clock, transactionManager);
     }
 
     // ------------------------------------------------------------------ what gets written off
@@ -119,6 +127,50 @@ class TaskMissSweeperTest {
 
         // Four days of neglect must not read as one missed day, or the share understates it.
         verify(taskCompletionRepository, times(4)).save(any());
+    }
+
+    @Test
+    void sweepMissedRounds_eachRoundWrittenOff_filesAnEntryOnTheChore() {
+        workListIs(TASK_UID);
+        locked(recurring(today().minusDays(4), member(7L)));
+
+        sweeper.sweepMissedRounds();
+
+        // One entry per round, like the history rows themselves - and on the chore, since no
+        // member decided this and only the chore it belongs to can be read for it.
+        verify(auditLogService, times(4)).recordEvent(eq(AuditEntityType.TASK), eq(TASK_ID),
+                eq(AuditAction.TASK_MISSED), any(), any(), any());
+    }
+
+    @Test
+    void sweepMissedRounds_entriesForOneChore_eachNameTheirOwnRound() {
+        workListIs(TASK_UID);
+        locked(recurring(today().minusDays(3), member(7L)));
+
+        sweeper.sweepMissedRounds();
+
+        // Written in the same second, so their own timestamps cannot tell them apart: the round
+        // each one names is the only thing that says three days went by rather than one.
+        ArgumentCaptor<AuditChanges> changes = ArgumentCaptor.forClass(AuditChanges.class);
+        verify(auditLogService, times(3)).recordEvent(any(), any(), eq(AuditAction.TASK_MISSED),
+                any(), any(), changes.capture());
+        assertThat(changes.getAllValues()).flatExtracting(AuditChanges::entries).containsExactly(
+                AuditFieldChange.shown("dueDate", null, today().minusDays(3)),
+                AuditFieldChange.shown("dueDate", null, today().minusDays(2)),
+                AuditFieldChange.shown("dueDate", null, today().minusDays(1)));
+    }
+
+    @Test
+    void sweepMissedRounds_roundAlreadyRecorded_filesNoEntryForIt() {
+        workListIs(TASK_UID);
+        locked(recurring(today().minusDays(1), member(7L)));
+        when(taskCompletionRepository.existsByTaskIdTaskAndDueDateAndIsActiveTrue(eq(TASK_ID), any()))
+                .thenReturn(true);
+
+        sweeper.sweepMissedRounds();
+
+        // Nothing was written off, so nothing happened to record: the round was already there.
+        verify(auditLogService, never()).recordEvent(any(), any(), any(), any(), any(), any());
     }
 
     @Test

@@ -178,14 +178,22 @@ public class TaskCompletionService {
         task.setStatus(TaskStatus.TODO);
         // Undo restores the schedule, not the assignment. The record cannot tell a round that was
         // somebody's from one they picked up, so a repeating chore goes back to its owner.
-        if (task.getRecurrenceType() != null) {
-            assignmentReset.toDefault(task);
-        }
+        GroupMember doer = task.getAssignedTo();
+        boolean handedBack = task.getRecurrenceType() != null && assignmentReset.toDefault(task);
         Task saved = taskRepository.save(task);
 
         log.info("Task instance undone: id={} taskUid={}", id, saved.getUid());
-        auditLogService.recordEvent(AuditEntityType.TASK_COMPLETION, id, AuditAction.COMPLETION_UNDONE,
-                "Entry in \"" + saved.getName() + "\" history undone", saved.getGroup());
+        auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.COMPLETION_UNDONE,
+                "Entry in \"" + saved.getName() + "\" history undone", saved.getGroup(),
+                roundOf(completion.getDueDate()));
+        if (handedBack) {
+            // The entry recording a round writes this too: an undo that moves the chore changes
+            // hands like any other, and one act must not be audited down only one of its paths.
+            auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.TASK_ASSIGNED,
+                    "Task \"" + saved.getName() + "\" handed back", saved.getGroup(),
+                    AuditChanges.create().track("assignedToUid", idOf(doer),
+                            idOf(saved.getDefaultAssignee())));
+        }
         return TaskCompletionResponse.withTaskState(completion, saved.getStatus(), saved.getNextDueDate());
     }
 
@@ -265,10 +273,12 @@ public class TaskCompletionService {
 
         log.info("Task instance recorded: id={} taskUid={} outcome={} claimed={} wasMissed={}",
                 completion.getIdTaskCompletion(), saved.getUid(), outcome, claimed, existing != null);
-        auditLogService.recordEvent(AuditEntityType.TASK_COMPLETION, completion.getIdTaskCompletion(),
+        // Filed on the chore, not on the row it wrote: a round never gets a CREATE entry of its
+        // own, so on its own id it would be invisible to every member but the one who did it.
+        auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(),
                 outcome == TaskOutcome.DONE ? AuditAction.COMPLETE : AuditAction.TASK_SKIPPED,
                 "Task \"" + saved.getName() + "\" " + (outcome == TaskOutcome.DONE ? "done" : "skipped"),
-                saved.getGroup());
+                saved.getGroup(), roundOf(dueDate));
         if (claimed) {
             // The same entry TaskService.claimTask writes, named the same way: one action must not
             // say "assignedToUid moved" down one path and nothing at all down the other.
@@ -321,6 +331,12 @@ public class TaskCompletionService {
             throw new BusinessRuleException("This chore has already been done ahead of schedule",
                     ErrorCodes.TASK_ROUND_ALREADY_AHEAD);
         }
+    }
+
+    // Which round the entry is about: the date it was recorded cannot say, a chore being recordable
+    // early, late or in a batch. Null for a one-off - an empty set would write no entry at all.
+    private AuditChanges roundOf(LocalDateTime dueDate) {
+        return dueDate != null ? AuditChanges.create().value("dueDate", dueDate) : null;
     }
 
     private Long idOf(GroupMember member) {

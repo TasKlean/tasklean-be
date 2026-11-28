@@ -90,16 +90,14 @@ class AuditEntityRefsTest {
 
     @Test
     void resolve_idAddressedTypes_needNoLookup() {
-        // Category, Tag and TaskCompletion are addressed by their Long id everywhere in the API,
-        // so that id already is the external reference - a query would answer its own question.
+        // Category and Tag are addressed by their Long id everywhere in the API, so that id
+        // already is the external reference - a query would answer its own question.
         Map<AuditEntityRefs.EntityKey, String> refs = auditEntityRefs.resolve(List.of(
                 entry(AuditEntityType.CATEGORY, 4L),
-                entry(AuditEntityType.TAG, 8L),
-                entry(AuditEntityType.TASK_COMPLETION, 12L)));
+                entry(AuditEntityType.TAG, 8L)));
 
         assertThat(refs).containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.CATEGORY, 4L), "4")
-                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.TAG, 8L), "8")
-                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.TASK_COMPLETION, 12L), "12");
+                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.TAG, 8L), "8");
         verify(taskRepository, never()).findAllById(any());
     }
 

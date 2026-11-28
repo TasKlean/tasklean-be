@@ -39,7 +39,9 @@ public enum AuditAction {
     ALL_DEVICES_REMOVED,
 
     TASK_SKIPPED,
+    TASK_MISSED,
     TASK_CLAIMED,
     TASK_ASSIGNED,
+    TASK_ARCHIVED,
     COMPLETION_UNDONE
 }

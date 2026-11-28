@@ -8,6 +8,8 @@ import com.tasklean.api.domain.tag.dto.TagUpdateRequest;
 import com.tasklean.api.domain.task.dto.AssignTaskRequest;
 import com.tasklean.api.domain.task.dto.TaskCreateRequest;
 import com.tasklean.api.domain.task.dto.TaskUpdateRequest;
+import com.tasklean.api.domain.taskcompletion.dto.CompleteTaskRequest;
+import com.tasklean.api.domain.taskcompletion.dto.SkipTaskRequest;
 import com.tasklean.api.domain.user.dto.UserRequest;
 import org.junit.jupiter.api.Test;
 
@@ -68,6 +70,19 @@ class AuditTrackedFieldsTest {
                 Set.of(),
                 Set.of("memberUid"),
                 Set.of());
+    }
+
+    @Test
+    void completeTaskRequest_everyField_isClassified() {
+        // A round is an event, not an edit: the action says what became of it, so everything sent
+        // here is untracked - the note is a person's text and the minutes are read from the share.
+        assertEveryFieldClassified(CompleteTaskRequest.class, Set.of(), Set.of(),
+                Set.of("note", "minutes", "photoUid"));
+    }
+
+    @Test
+    void skipTaskRequest_everyField_isClassified() {
+        assertEveryFieldClassified(SkipTaskRequest.class, Set.of(), Set.of(), Set.of("note"));
     }
 
     @Test

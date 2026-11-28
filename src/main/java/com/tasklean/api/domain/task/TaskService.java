@@ -352,7 +352,7 @@ public class TaskService {
                 .setVisible("status", task::getStatus, task::setStatus, TaskStatus.ARCHIVED);
         Task saved = taskRepository.save(task);
         log.info("Task archived: uid={}", uid);
-        auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.UPDATE,
+        auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.TASK_ARCHIVED,
                 auditMessage(saved.getName(), "archived"), saved.getGroup(), changes);
         return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock));
     }
