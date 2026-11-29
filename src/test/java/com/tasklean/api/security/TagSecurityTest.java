@@ -27,10 +27,11 @@ class TagSecurityTest {
     private TagSecurity tagSecurity;
 
     private static final Long GROUP_ID = 10L;
+    private static final String UID = "tag-1";
 
     private void tagExists() {
-        when(tagRepository.findById(1L)).thenReturn(Optional.of(Tag.builder()
-                .idTag(1L).group(Group.builder().idGroup(GROUP_ID).build()).build()));
+        when(tagRepository.findByUid(UID)).thenReturn(Optional.of(Tag.builder()
+                .uid(UID).group(Group.builder().idGroup(GROUP_ID).build()).build()));
     }
 
     @Test
@@ -38,7 +39,7 @@ class TagSecurityTest {
         tagExists();
         when(groupSecurity.isMemberOfGroup(GROUP_ID)).thenReturn(true);
 
-        assertThat(tagSecurity.canView(1L)).isTrue();
+        assertThat(tagSecurity.canView(UID)).isTrue();
     }
 
     @Test
@@ -46,7 +47,7 @@ class TagSecurityTest {
         tagExists();
         when(groupSecurity.isMemberOfGroup(GROUP_ID)).thenReturn(false);
 
-        assertThat(tagSecurity.canView(1L)).isFalse();
+        assertThat(tagSecurity.canView(UID)).isFalse();
     }
 
     @Test
@@ -56,7 +57,7 @@ class TagSecurityTest {
         tagExists();
         when(groupSecurity.isAdminOfGroup(GROUP_ID)).thenReturn(false);
 
-        assertThat(tagSecurity.canManage(1L)).isFalse();
+        assertThat(tagSecurity.canManage(UID)).isFalse();
     }
 
     @Test
@@ -64,29 +65,29 @@ class TagSecurityTest {
         tagExists();
         when(groupSecurity.isAdminOfGroup(GROUP_ID)).thenReturn(true);
 
-        assertThat(tagSecurity.canManage(1L)).isTrue();
+        assertThat(tagSecurity.canManage(UID)).isTrue();
     }
 
     @Test
     void canView_noSuchTag_isFalse() {
-        when(tagRepository.findById(1L)).thenReturn(Optional.empty());
+        when(tagRepository.findByUid(UID)).thenReturn(Optional.empty());
 
-        assertThat(tagSecurity.canView(1L)).isFalse();
+        assertThat(tagSecurity.canView(UID)).isFalse();
         verifyNoInteractions(groupSecurity);
     }
 
     @Test
     void canView_deletedTag_stillResolves() {
-        Tag deleted = Tag.builder().idTag(1L).isActive(false)
+        Tag deleted = Tag.builder().uid(UID).isActive(false)
                 .group(Group.builder().idGroup(GROUP_ID).build()).build();
-        when(tagRepository.findById(1L)).thenReturn(Optional.of(deleted));
+        when(tagRepository.findByUid(UID)).thenReturn(Optional.of(deleted));
         when(groupSecurity.isMemberOfGroup(GROUP_ID)).thenReturn(true);
 
-        assertThat(tagSecurity.canView(1L)).isTrue();
+        assertThat(tagSecurity.canView(UID)).isTrue();
     }
 
     @Test
-    void canView_noId_isFalse() {
+    void canView_noUid_isFalse() {
         assertThat(tagSecurity.canView(null)).isFalse();
         verifyNoInteractions(tagRepository, groupSecurity);
     }

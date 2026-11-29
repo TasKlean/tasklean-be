@@ -33,15 +33,15 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
     Optional<Task> findByUid(String uid);
 
     /**
-     * One live task by uid, with the group and the people behind its author and assignee loaded —
-     * {@code TaskResponse} reads their names, not their ids, and no session outlives the service
-     * call. The category is left as a proxy, since only its id is published.
+     * One live task by uid, with the group, the people behind its author and assignee, and the
+     * category loaded — {@code TaskResponse} names each of them by uid or by name rather than by
+     * id, which a proxy cannot serve, and no session outlives the service call.
      *
      * @param uid the task's public UID
      * @return the task, or empty if no active task has that UID
      */
     @EntityGraph(attributePaths = {"group", "createdBy.user", "assignedTo.user",
-            "defaultAssignee.user"})
+            "defaultAssignee.user", "category"})
     Optional<Task> findDetailedByUidAndIsActiveTrue(String uid);
 
     /**

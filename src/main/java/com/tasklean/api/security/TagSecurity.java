@@ -23,11 +23,11 @@ public class TagSecurity {
      * because setting a color is any member's — a rename inside the same body is refused by
      * {@code TagService}, which is where a rule about one field has to live.
      *
-     * @param id the tag id
+     * @param uid the tag's public UID
      * @return {@code true} if the caller shares the household
      */
-    public boolean canView(Long id) {
-        return onTagsGroup(id, groupSecurity::isMemberOfGroup);
+    public boolean canView(String uid) {
+        return onTagsGroup(uid, groupSecurity::isMemberOfGroup);
     }
 
     /**
@@ -35,15 +35,15 @@ public class TagSecurity {
      * takes the label off every task already carrying it, so that much is a group-admin act — as
      * is renaming one, which {@code TagService} enforces for the same reason.
      *
-     * @param id the tag id
+     * @param uid the tag's public UID
      * @return {@code true} if the caller administers its household
      */
-    public boolean canManage(Long id) {
-        return onTagsGroup(id, groupSecurity::isAdminOfGroup);
+    public boolean canManage(String uid) {
+        return onTagsGroup(uid, groupSecurity::isAdminOfGroup);
     }
 
-    private boolean onTagsGroup(Long id, Predicate<Long> check) {
-        return id != null && tagRepository.findById(id)
+    private boolean onTagsGroup(String uid, Predicate<Long> check) {
+        return uid != null && tagRepository.findByUid(uid)
                 .map(tag -> check.test(tag.getGroup().getIdGroup()))
                 .orElse(false);
     }

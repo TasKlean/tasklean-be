@@ -45,7 +45,7 @@ public class TaskResponse {
 
     /** Whose chore it normally is; who gets it back when a round ends. */
     private MemberSummaryResponse defaultAssignee;
-    private Long categoryId;
+    private String categoryUid;
     private List<TagResponse> tags;
 
     /** Derived, never stored: a stored flag is wrong from the due moment until something writes. */
@@ -70,7 +70,7 @@ public class TaskResponse {
                 .createdBy(MemberSummaryResponse.from(task.getCreatedBy()))
                 .assignedTo(MemberSummaryResponse.from(task.getAssignedTo()))
                 .defaultAssignee(MemberSummaryResponse.from(task.getDefaultAssignee()))
-                .categoryId(task.getCategory() != null ? task.getCategory().getIdCategory() : null)
+                .categoryUid(task.getCategory() != null ? task.getCategory().getUid() : null)
                 .tags(tags.stream().map(TagResponse::from).toList())
                 .overdue(overdue(task, now))
                 .build();

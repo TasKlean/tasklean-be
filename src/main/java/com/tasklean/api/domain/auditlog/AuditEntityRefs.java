@@ -1,9 +1,13 @@
 package com.tasklean.api.domain.auditlog;
 
+import com.tasklean.api.domain.category.Category;
+import com.tasklean.api.domain.category.CategoryRepository;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
+import com.tasklean.api.domain.tag.Tag;
+import com.tasklean.api.domain.tag.TagRepository;
 import com.tasklean.api.domain.task.Task;
 import com.tasklean.api.domain.task.TaskRepository;
 import com.tasklean.api.domain.user.User;
@@ -33,6 +37,8 @@ class AuditEntityRefs {
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
     private final UserRepository userRepository;
+    private final CategoryRepository categoryRepository;
+    private final TagRepository tagRepository;
 
     /**
      * Resolves the external reference for every entry in a page.
@@ -68,17 +74,13 @@ class AuditEntityRefs {
             case AuditEntityType.GROUP_MEMBER ->
                     groupMemberRepository.findByUid(entityRef).map(GroupMember::getIdGroupMember);
             case AuditEntityType.USER -> userRepository.findByUid(entityRef).map(User::getIdUser);
-            // Addressed by their Long id everywhere else, so the reference already is the id.
-            default -> parsedId(entityRef);
+            case AuditEntityType.CATEGORY ->
+                    categoryRepository.findByUid(entityRef).map(Category::getIdCategory);
+            case AuditEntityType.TAG -> tagRepository.findByUid(entityRef).map(Tag::getIdTag);
+            // Every type the trail carries is uid-addressed, so an unmatched one is a type this
+            // version does not know - empty rather than a guess at what its reference meant.
+            default -> Optional.empty();
         };
-    }
-
-    private Optional<Long> parsedId(String entityRef) {
-        try {
-            return Optional.of(Long.parseLong(entityRef));
-        } catch (NumberFormatException e) {
-            return Optional.empty();
-        }
     }
 
     private Map<Long, String> uidsFor(String entityType, Set<Long> ids) {
@@ -91,9 +93,13 @@ class AuditEntityRefs {
                     index(groupMemberRepository.findAllById(ids), GroupMember::getIdGroupMember, GroupMember::getUid);
             case AuditEntityType.USER ->
                     index(userRepository.findAllById(ids), User::getIdUser, User::getUid);
-            // Category, Tag and TaskCompletion are addressed by their Long id everywhere else in
-            // the API, so that id already is their external reference - nothing to look up.
-            default -> ids.stream().collect(Collectors.toMap(Function.identity(), String::valueOf));
+            case AuditEntityType.CATEGORY ->
+                    index(categoryRepository.findAllById(ids), Category::getIdCategory, Category::getUid);
+            case AuditEntityType.TAG ->
+                    index(tagRepository.findAllById(ids), Tag::getIdTag, Tag::getUid);
+            // Looked up by the id the trail stored, so an entry written before a type had a uid
+            // still resolves to the one it was given. An unknown type references nothing.
+            default -> Map.of();
         };
     }
 

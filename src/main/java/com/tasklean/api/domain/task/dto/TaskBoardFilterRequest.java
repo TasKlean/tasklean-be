@@ -41,10 +41,13 @@ public class TaskBoardFilterRequest {
     /** True for the household pool — the chores nobody has taken. */
     private Boolean unassigned;
 
-    private Long categoryId;
+    /** Keeps the tasks filed under this category. A task with none is not one of them. */
+    @Size(max = FieldLimits.UID)
+    private String categoryUid;
 
     /** Keeps the tasks carrying this tag. A deleted tag matches nothing. */
-    private Long tagId;
+    @Size(max = FieldLimits.UID)
+    private String tagUid;
 
     /** The priorities to keep, repeatable. Naming none keeps them all. */
     private List<TaskPriority> priority;

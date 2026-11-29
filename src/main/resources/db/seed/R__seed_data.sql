@@ -88,13 +88,15 @@ ON CONFLICT DO NOTHING;
 -- Apartment 4B: Kitchen, Bathroom, Common Areas
 -- Family Home: Indoor, Outdoor
 -- ============================================================================
-INSERT INTO category (name, color, icon, group_id)
+-- Fixed uids, like the tasks below: a dev database is reset often and the frontend addresses
+-- these by uid now, so a hardcoded one survives the reset.
+INSERT INTO category (uid, name, color, icon, group_id)
 VALUES
-    ('Kitchen', '#FF6B35', 'kitchen', (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
-    ('Bathroom', '#4ECDC4', 'bathroom', (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
-    ('Common Areas', '#45B7D1', 'living_room', (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
-    ('Indoor', '#96CEB4', 'home', (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
-    ('Outdoor', '#FFEAA7', 'garden', (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002'))
+    ('c1a7f0e2-1111-4a01-9c01-000000000001', 'Kitchen', '#FF6B35', 'kitchen', (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
+    ('c1a7f0e2-1111-4a01-9c01-000000000002', 'Bathroom', '#4ECDC4', 'bathroom', (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
+    ('c1a7f0e2-1111-4a01-9c01-000000000003', 'Common Areas', '#45B7D1', 'living_room', (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
+    ('c1a7f0e2-1111-4a01-9c01-000000000004', 'Indoor', '#96CEB4', 'home', (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
+    ('c1a7f0e2-1111-4a01-9c01-000000000005', 'Outdoor', '#FFEAA7', 'garden', (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002'))
 ON CONFLICT DO NOTHING;
 
 -- ============================================================================
@@ -102,14 +104,14 @@ ON CONFLICT DO NOTHING;
 -- Apartment 4B: quick, deep-clean, weekly
 -- Family Home: morning, weekend, seasonal
 -- ============================================================================
-INSERT INTO tag (name, color, group_id)
+INSERT INTO tag (uid, name, color, group_id)
 VALUES
-    ('quick', '#2ECC71', (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
-    ('deep-clean', '#E74C3C', (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
-    ('weekly', '#3498DB', (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
-    ('morning', '#F39C12', (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
-    ('weekend', '#9B59B6', (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
-    ('seasonal', '#1ABC9C', (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002'))
+    ('7a9d44b8-2222-4b02-9c02-000000000001', 'quick', '#2ECC71', (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
+    ('7a9d44b8-2222-4b02-9c02-000000000002', 'deep-clean', '#E74C3C', (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
+    ('7a9d44b8-2222-4b02-9c02-000000000003', 'weekly', '#3498DB', (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
+    ('7a9d44b8-2222-4b02-9c02-000000000004', 'morning', '#F39C12', (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
+    ('7a9d44b8-2222-4b02-9c02-000000000005', 'weekend', '#9B59B6', (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
+    ('7a9d44b8-2222-4b02-9c02-000000000006', 'seasonal', '#1ABC9C', (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002'))
 ON CONFLICT DO NOTHING;
 
 -- ============================================================================

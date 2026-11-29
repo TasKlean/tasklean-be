@@ -63,6 +63,7 @@ class CategoryControllerSecurityTest {
     private static final String GROUP_UID = "grp-1";
     private static final Long GROUP_ID = 10L;
     private static final Long USER_ID = 1L;
+    private static final String UID = "cat-5";
 
     private static final String BODY = """
             {"name":"Kitchen","color":"#FF6B35","groupUid":"grp-1"}
@@ -92,8 +93,8 @@ class CategoryControllerSecurityTest {
     }
 
     private void categoryExists() {
-        when(categoryRepository.findById(5L))
-                .thenReturn(Optional.of(Category.builder().idCategory(5L).group(group()).build()));
+        when(categoryRepository.findByUid(UID))
+                .thenReturn(Optional.of(Category.builder().uid(UID).group(group()).build()));
     }
 
     @Test
@@ -130,9 +131,9 @@ class CategoryControllerSecurityTest {
     void getCategory_plainMember_ok() throws Exception {
         categoryExists();
         callerIs(GroupRole.GROUP_MEMBER);
-        when(categoryService.getCategoryById(5L)).thenReturn(new CategoryResponse());
+        when(categoryService.getCategoryByUid(UID)).thenReturn(new CategoryResponse());
 
-        mockMvc.perform(get("/api/categories/{id}", 5L).with(as(UserRole.USER)))
+        mockMvc.perform(get("/api/categories/{uid}", UID).with(as(UserRole.USER)))
                 .andExpect(status().isOk());
     }
 
@@ -140,7 +141,7 @@ class CategoryControllerSecurityTest {
     void getCategory_callerNotInThatHousehold_forbidden() throws Exception {
         categoryExists();
 
-        mockMvc.perform(get("/api/categories/{id}", 5L).with(as(UserRole.USER)))
+        mockMvc.perform(get("/api/categories/{uid}", UID).with(as(UserRole.USER)))
                 .andExpect(status().isForbidden());
     }
 
@@ -149,7 +150,7 @@ class CategoryControllerSecurityTest {
         categoryExists();
         callerIs(GroupRole.GROUP_MEMBER);
 
-        mockMvc.perform(put("/api/categories/{id}", 5L).with(as(UserRole.USER))
+        mockMvc.perform(put("/api/categories/{uid}", UID).with(as(UserRole.USER))
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden());
     }
@@ -160,7 +161,7 @@ class CategoryControllerSecurityTest {
         callerIs(GroupRole.GROUP_ADMIN);
         when(categoryService.updateCategory(any(), any())).thenReturn(new CategoryResponse());
 
-        mockMvc.perform(put("/api/categories/{id}", 5L).with(as(UserRole.USER))
+        mockMvc.perform(put("/api/categories/{uid}", UID).with(as(UserRole.USER))
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isOk());
     }
@@ -170,7 +171,7 @@ class CategoryControllerSecurityTest {
         categoryExists();
         callerIs(GroupRole.GROUP_MEMBER);
 
-        mockMvc.perform(delete("/api/categories/{id}", 5L).with(as(UserRole.USER)))
+        mockMvc.perform(delete("/api/categories/{uid}", UID).with(as(UserRole.USER)))
                 .andExpect(status().isForbidden());
     }
 
@@ -179,7 +180,7 @@ class CategoryControllerSecurityTest {
         categoryExists();
         callerIs(GroupRole.GROUP_ADMIN);
 
-        mockMvc.perform(delete("/api/categories/{id}", 5L).with(as(UserRole.USER)))
+        mockMvc.perform(delete("/api/categories/{uid}", UID).with(as(UserRole.USER)))
                 .andExpect(status().isOk());
     }
 }

@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Turns the tag names a member typed into the household's tag rows, creating the ones it does not
@@ -70,13 +71,14 @@ public class TagResolver {
 
         // A deleted tag keeps its name and its task_tag rows, so typing one back revives the
         // original label with whatever it was already attached to.
-        Tag tag = existing != null ? existing : Tag.builder().group(group).name(name).build();
+        Tag tag = existing != null ? existing
+                : Tag.builder().group(group).name(name).uid(UUID.randomUUID().toString()).build();
         tag.setIsActive(true);
 
         Tag saved = tagRepository.save(tag);
         String verb = existing != null ? "restored" : "created";
-        log.info("Tag created while tagging: id={} groupUid={} revived={}",
-                saved.getIdTag(), group.getUid(), existing != null);
+        log.info("Tag created while tagging: uid={} groupUid={} revived={}",
+                saved.getUid(), group.getUid(), existing != null);
         auditLogService.recordEvent(AuditEntityType.TAG, saved.getIdTag(), AuditAction.CREATE,
                 "Tag \"" + saved.getName() + "\" " + verb, group);
         return saved;

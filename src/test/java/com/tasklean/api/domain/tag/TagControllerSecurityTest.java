@@ -64,6 +64,7 @@ class TagControllerSecurityTest {
     private static final String GROUP_UID = "grp-1";
     private static final Long GROUP_ID = 10L;
     private static final Long USER_ID = 1L;
+    private static final String UID = "tag-5";
 
     private static final String BODY = """
             {"name":"quick","color":"#2ECC71","groupUid":"grp-1"}
@@ -92,8 +93,8 @@ class TagControllerSecurityTest {
     }
 
     private void tagExists() {
-        when(tagRepository.findById(5L))
-                .thenReturn(Optional.of(Tag.builder().idTag(5L).group(group()).build()));
+        when(tagRepository.findByUid(UID))
+                .thenReturn(Optional.of(Tag.builder().uid(UID).group(group()).build()));
     }
 
     @Test
@@ -121,9 +122,9 @@ class TagControllerSecurityTest {
     void getTag_plainMember_ok() throws Exception {
         tagExists();
         callerIs(GroupRole.GROUP_MEMBER);
-        when(tagService.getTagById(5L)).thenReturn(new TagResponse());
+        when(tagService.getTagByUid(UID)).thenReturn(new TagResponse());
 
-        mockMvc.perform(get("/api/tags/{id}", 5L).with(as(UserRole.USER)))
+        mockMvc.perform(get("/api/tags/{uid}", UID).with(as(UserRole.USER)))
                 .andExpect(status().isOk());
     }
 
@@ -131,7 +132,7 @@ class TagControllerSecurityTest {
     void getTag_callerNotInThatHousehold_forbidden() throws Exception {
         tagExists();
 
-        mockMvc.perform(get("/api/tags/{id}", 5L).with(as(UserRole.USER)))
+        mockMvc.perform(get("/api/tags/{uid}", UID).with(as(UserRole.USER)))
                 .andExpect(status().isForbidden());
     }
 
@@ -143,7 +144,7 @@ class TagControllerSecurityTest {
         callerIs(GroupRole.GROUP_MEMBER);
         when(tagService.updateTag(any(), any(), any())).thenReturn(new TagResponse());
 
-        mockMvc.perform(put("/api/tags/{id}", 5L).with(as(UserRole.USER))
+        mockMvc.perform(put("/api/tags/{uid}", UID).with(as(UserRole.USER))
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isOk());
     }
@@ -152,7 +153,7 @@ class TagControllerSecurityTest {
     void updateTag_outsider_forbidden() throws Exception {
         tagExists();
 
-        mockMvc.perform(put("/api/tags/{id}", 5L).with(as(UserRole.USER))
+        mockMvc.perform(put("/api/tags/{uid}", UID).with(as(UserRole.USER))
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden());
     }
@@ -162,7 +163,7 @@ class TagControllerSecurityTest {
         tagExists();
         callerIs(GroupRole.GROUP_MEMBER);
 
-        mockMvc.perform(delete("/api/tags/{id}", 5L).with(as(UserRole.USER)))
+        mockMvc.perform(delete("/api/tags/{uid}", UID).with(as(UserRole.USER)))
                 .andExpect(status().isForbidden());
     }
 
@@ -171,7 +172,7 @@ class TagControllerSecurityTest {
         tagExists();
         callerIs(GroupRole.GROUP_ADMIN);
 
-        mockMvc.perform(delete("/api/tags/{id}", 5L).with(as(UserRole.USER)))
+        mockMvc.perform(delete("/api/tags/{uid}", UID).with(as(UserRole.USER)))
                 .andExpect(status().isOk());
     }
 }

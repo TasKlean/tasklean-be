@@ -27,10 +27,11 @@ class CategorySecurityTest {
     private CategorySecurity categorySecurity;
 
     private static final Long GROUP_ID = 10L;
+    private static final String UID = "cat-1";
 
     private void categoryExists() {
-        when(categoryRepository.findById(1L)).thenReturn(Optional.of(Category.builder()
-                .idCategory(1L).group(Group.builder().idGroup(GROUP_ID).build()).build()));
+        when(categoryRepository.findByUid(UID)).thenReturn(Optional.of(Category.builder()
+                .uid(UID).group(Group.builder().idGroup(GROUP_ID).build()).build()));
     }
 
     @Test
@@ -38,7 +39,7 @@ class CategorySecurityTest {
         categoryExists();
         when(groupSecurity.isMemberOfGroup(GROUP_ID)).thenReturn(true);
 
-        assertThat(categorySecurity.canView(1L)).isTrue();
+        assertThat(categorySecurity.canView(UID)).isTrue();
     }
 
     @Test
@@ -46,7 +47,7 @@ class CategorySecurityTest {
         categoryExists();
         when(groupSecurity.isMemberOfGroup(GROUP_ID)).thenReturn(false);
 
-        assertThat(categorySecurity.canView(1L)).isFalse();
+        assertThat(categorySecurity.canView(UID)).isFalse();
     }
 
     @Test
@@ -55,7 +56,7 @@ class CategorySecurityTest {
         categoryExists();
         when(groupSecurity.isAdminOfGroup(GROUP_ID)).thenReturn(false);
 
-        assertThat(categorySecurity.canManage(1L)).isFalse();
+        assertThat(categorySecurity.canManage(UID)).isFalse();
     }
 
     @Test
@@ -63,14 +64,14 @@ class CategorySecurityTest {
         categoryExists();
         when(groupSecurity.isAdminOfGroup(GROUP_ID)).thenReturn(true);
 
-        assertThat(categorySecurity.canManage(1L)).isTrue();
+        assertThat(categorySecurity.canManage(UID)).isTrue();
     }
 
     @Test
     void canView_noSuchCategory_isFalse() {
-        when(categoryRepository.findById(1L)).thenReturn(Optional.empty());
+        when(categoryRepository.findByUid(UID)).thenReturn(Optional.empty());
 
-        assertThat(categorySecurity.canView(1L)).isFalse();
+        assertThat(categorySecurity.canView(UID)).isFalse();
         verifyNoInteractions(groupSecurity);
     }
 
@@ -78,16 +79,16 @@ class CategorySecurityTest {
     void canView_deletedCategory_stillResolves() {
         // Deliberately unfiltered: the member reaches the service and gets a 404, while an
         // outsider is still stopped here with a 403. Filtering would collapse the two.
-        Category deleted = Category.builder().idCategory(1L).isActive(false)
+        Category deleted = Category.builder().uid(UID).isActive(false)
                 .group(Group.builder().idGroup(GROUP_ID).build()).build();
-        when(categoryRepository.findById(1L)).thenReturn(Optional.of(deleted));
+        when(categoryRepository.findByUid(UID)).thenReturn(Optional.of(deleted));
         when(groupSecurity.isMemberOfGroup(GROUP_ID)).thenReturn(true);
 
-        assertThat(categorySecurity.canView(1L)).isTrue();
+        assertThat(categorySecurity.canView(UID)).isTrue();
     }
 
     @Test
-    void canView_noId_isFalse() {
+    void canView_noUid_isFalse() {
         assertThat(categorySecurity.canView(null)).isFalse();
         verifyNoInteractions(categoryRepository, groupSecurity);
     }

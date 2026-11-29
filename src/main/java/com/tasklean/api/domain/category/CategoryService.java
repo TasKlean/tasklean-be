@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Manages a household's task categories. A name is unique per household regardless of case, and a
@@ -40,14 +41,14 @@ public class CategoryService {
     private final AuditLogService auditLogService;
 
     /**
-     * Returns a category by its id.
+     * Returns a category by its UID.
      *
-     * @param id the category id
+     * @param uid the category's public UID
      * @return the category
-     * @throws ResourceNotFoundException if no live category has that id
+     * @throws ResourceNotFoundException if no live category has that UID
      */
-    public CategoryResponse getCategoryById(Long id) {
-        return CategoryResponse.from(live(id));
+    public CategoryResponse getCategoryByUid(String uid) {
+        return CategoryResponse.from(live(uid));
     }
 
     /**
@@ -84,15 +85,18 @@ public class CategoryService {
 
         // A deleted category keeps its name and its tasks, so re-creating one is a revival: a new
         // row could not be inserted anyway, and would orphan every task still classified by it.
-        Category category = existing != null ? existing : Category.builder().group(group).build();
+        Category category = existing != null ? existing
+                // A revived category keeps the uid it already had: the same filing coming back,
+                // still addressed by whatever a client bookmarked before it was deleted.
+                : Category.builder().group(group).uid(UUID.randomUUID().toString()).build();
         category.setName(name);
         category.setColor(request.getColor());
         category.setIcon(request.getIcon());
         category.setIsActive(true);
 
         Category saved = categoryRepository.save(category);
-        log.info("Category created: id={} groupUid={} revived={}",
-                saved.getIdCategory(), group.getUid(), existing != null);
+        log.info("Category created: uid={} groupUid={} revived={}",
+                saved.getUid(), group.getUid(), existing != null);
         auditLogService.recordEvent(AuditEntityType.CATEGORY, saved.getIdCategory(), AuditAction.CREATE,
                 auditMessage(saved.getName(), existing != null ? "restored" : "created"), group);
         return CategoryResponse.from(saved);
@@ -101,16 +105,16 @@ public class CategoryService {
     /**
      * Updates a category's name, color and icon.
      *
-     * @param id      the category id
+     * @param uid     the category's public UID
      * @param request the new details
      * @return the updated category
-     * @throws ResourceNotFoundException  if no live category has that id
+     * @throws ResourceNotFoundException  if no live category has that UID
      * @throws DuplicateResourceException if the new name belongs to another category of the same
      *                                    household
      */
     @Transactional
-    public CategoryResponse updateCategory(Long id, CategoryUpdateRequest request) {
-        Category category = live(id);
+    public CategoryResponse updateCategory(String uid, CategoryUpdateRequest request) {
+        Category category = live(uid);
         String name = LabelNames.normalise(request.getName());
         requireNameIsFree(category, name);
 
@@ -129,17 +133,17 @@ public class CategoryService {
     /**
      * Soft-deletes a category the household no longer files anything under.
      *
-     * @param id the category id
-     * @throws ResourceNotFoundException if no live category has that id
+     * @param uid the category's public UID
+     * @throws ResourceNotFoundException if no live category has that UID
      * @throws BusinessRuleException     if tasks are still classified under it
      */
     @Transactional
-    public void deleteCategory(Long id) {
-        Category category = live(id);
+    public void deleteCategory(String uid) {
+        Category category = live(uid);
 
         // Refused rather than cleared: un-categorising somebody's chores as a side effect of
         // tidying the list is worse than being told which ones are in the way.
-        long inUse = taskRepository.countActiveByCategory(id);
+        long inUse = taskRepository.countActiveByCategory(category.getIdCategory());
         if (inUse > 0) {
             throw new BusinessRuleException(
                     "This category is still used by " + inUse + " task(s) - move them first");
@@ -147,15 +151,15 @@ public class CategoryService {
 
         category.setIsActive(false);
         categoryRepository.save(category);
-        log.info("Category soft-deleted: id={}", id);
+        log.info("Category soft-deleted: uid={}", uid);
         auditLogService.recordEvent(AuditEntityType.CATEGORY, category.getIdCategory(), AuditAction.DELETE,
                 auditMessage(category.getName(), "deleted"), category.getGroup());
     }
 
     // Filtered, so a deleted category is a 404 - its @PreAuthorize resolver keeps the unfiltered
     // lookup, which is what makes a member's "gone" distinct from an outsider's 403.
-    private Category live(Long id) {
-        return categoryRepository.findByIdCategoryAndIsActiveTrue(id)
+    private Category live(String uid) {
+        return categoryRepository.findByUidAndIsActiveTrue(uid)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.CATEGORY_NOT_FOUND));
     }
 

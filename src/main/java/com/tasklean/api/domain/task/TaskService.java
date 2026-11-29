@@ -155,7 +155,7 @@ public class TaskService {
                 .createdBy(author)
                 .assignedTo(firstRoundFor(assignee, owner))
                 .defaultAssignee(owner)
-                .category(categoryIn(group, request.getCategoryId()))
+                .category(categoryIn(group, request.getCategoryUid()))
                 .build();
 
         // Before the insert: the attach needs the household the photo was signed against and the
@@ -202,7 +202,7 @@ public class TaskService {
         // refused before any of this task's own fields have moved.
         GroupMember assignee = assigneeIn(group, request.getAssignedToUid());
         GroupMember owner = ownerIn(group, request.getDefaultAssigneeUid());
-        Category category = categoryIn(group, request.getCategoryId());
+        Category category = categoryIn(group, request.getCategoryUid());
 
         // Naming an owner fills an open round, but only as the owner arrives. Doing it on every
         // save would make "John owns this, yet this round is open" impossible to ask for.
@@ -237,7 +237,7 @@ public class TaskService {
                 // entities would call every reassignment a change.
                 .track("assignedToUid", idOf(task.getAssignedTo()), idOf(holder))
                 .track("defaultAssigneeUid", idOf(task.getDefaultAssignee()), idOf(owner))
-                .track("categoryId", idOf(task.getCategory()), request.getCategoryId())
+                .track("categoryUid", idOf(task.getCategory()), idOf(category))
                 // Names only: a tag is text a member wrote, and a group's trail is kept for
                 // good and read by every one of them.
                 .track("tagNames", tagIds(current), tagIds(tags))
@@ -489,12 +489,11 @@ public class TaskService {
 
     // Categories are scoped to a household too, so one from another household is as absent as one
     // that never existed.
-    private Category categoryIn(Group group, Long categoryId) {
-        if (categoryId == null) {
+    private Category categoryIn(Group group, String categoryUid) {
+        if (categoryUid == null) {
             return null;
         }
-        return categoryRepository.findById(categoryId)
-                .filter(category -> Boolean.TRUE.equals(category.getIsActive()))
+        return categoryRepository.findByUidAndIsActiveTrue(categoryUid)
                 .filter(category -> category.getGroup().getIdGroup().equals(group.getIdGroup()))
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.CATEGORY_NOT_FOUND));
     }

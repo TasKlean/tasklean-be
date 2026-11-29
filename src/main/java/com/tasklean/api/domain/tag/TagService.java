@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Manages a household's tags. Same naming rule as categories — unique per household regardless of
@@ -44,14 +45,14 @@ public class TagService {
     private final AuditLogService auditLogService;
 
     /**
-     * Returns a tag by its id.
+     * Returns a tag by its UID.
      *
-     * @param id the tag id
+     * @param uid the tag's public UID
      * @return the tag
-     * @throws ResourceNotFoundException if no live tag has that id
+     * @throws ResourceNotFoundException if no live tag has that UID
      */
-    public TagResponse getTagById(Long id) {
-        return TagResponse.from(live(id));
+    public TagResponse getTagByUid(String uid) {
+        return TagResponse.from(live(uid));
     }
 
     /**
@@ -90,14 +91,17 @@ public class TagService {
 
         // A deleted tag keeps its name and its task_tag rows, so re-creating one is a revival -
         // the same label coming back, with whatever it was already attached to.
-        Tag tag = existing != null ? existing : Tag.builder().group(group).build();
+        Tag tag = existing != null ? existing
+                // A revived tag keeps the uid it already had: the same label coming back, still
+                // addressed by whatever a client bookmarked before it was deleted.
+                : Tag.builder().group(group).uid(UUID.randomUUID().toString()).build();
         tag.setName(name);
         tag.setColor(request.getColor());
         tag.setIsActive(true);
 
         Tag saved = tagRepository.save(tag);
-        log.info("Tag created: id={} groupUid={} revived={}",
-                saved.getIdTag(), group.getUid(), existing != null);
+        log.info("Tag created: uid={} groupUid={} revived={}",
+                saved.getUid(), group.getUid(), existing != null);
         auditLogService.recordEvent(AuditEntityType.TAG, saved.getIdTag(), AuditAction.CREATE,
                 auditMessage(saved.getName(), existing != null ? "restored" : "created"), group);
         return TagResponse.from(saved);
@@ -106,18 +110,18 @@ public class TagService {
     /**
      * Updates a tag's color, and its name when the caller is the household admin.
      *
-     * @param id           the tag id
+     * @param uid          the tag's public UID
      * @param request      the new details
      * @param callerUserId the id of the authenticated caller
      * @return the updated tag
-     * @throws ResourceNotFoundException  if no live tag has that id
+     * @throws ResourceNotFoundException  if no live tag has that UID
      * @throws AccessDeniedException      if a plain member sent a different name
      * @throws DuplicateResourceException if the new name belongs to another tag of the same
      *                                    household
      */
     @Transactional
-    public TagResponse updateTag(Long id, TagUpdateRequest request, Long callerUserId) {
-        Tag tag = live(id);
+    public TagResponse updateTag(String uid, TagUpdateRequest request, Long callerUserId) {
+        Tag tag = live(uid);
         String name = LabelNames.normalise(request.getName());
         requireAdminToRename(tag, name, callerUserId);
         requireNameIsFree(tag, name);
@@ -137,23 +141,23 @@ public class TagService {
      * Soft-deletes a tag. Its {@code task_tag} rows are left alone — a tag is a loose label, so
      * the tasks carrying it simply stop showing it, and reviving the name brings it all back.
      *
-     * @param id the tag id
-     * @throws ResourceNotFoundException if no live tag has that id
+     * @param uid the tag's public UID
+     * @throws ResourceNotFoundException if no live tag has that UID
      */
     @Transactional
-    public void deleteTag(Long id) {
-        Tag tag = live(id);
+    public void deleteTag(String uid) {
+        Tag tag = live(uid);
         tag.setIsActive(false);
         tagRepository.save(tag);
-        log.info("Tag soft-deleted: id={}", id);
+        log.info("Tag soft-deleted: uid={}", uid);
         auditLogService.recordEvent(AuditEntityType.TAG, tag.getIdTag(), AuditAction.DELETE,
                 auditMessage(tag.getName(), "deleted"), tag.getGroup());
     }
 
     // Filtered, so a deleted tag is a 404 - its @PreAuthorize resolver keeps the unfiltered
     // lookup, which is what makes a member's "gone" distinct from an outsider's 403.
-    private Tag live(Long id) {
-        return tagRepository.findByIdTagAndIsActiveTrue(id)
+    private Tag live(String uid) {
+        return tagRepository.findByUidAndIsActiveTrue(uid)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TAG_NOT_FOUND));
     }
 

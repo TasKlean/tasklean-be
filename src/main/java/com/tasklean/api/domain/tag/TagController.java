@@ -42,46 +42,46 @@ public class TagController {
     }
 
     /**
-     * Fetches a tag by id.
+     * Fetches a tag by UID.
      *
-     * @param id the tag id
+     * @param uid the tag's public UID
      * @return {@code 200 OK} with the tag
      */
-    @PreAuthorize("@tagSecurity.canView(#id)")
-    @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<TagResponse>> getTag(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.success(tagService.getTagById(id)));
+    @PreAuthorize("@tagSecurity.canView(#uid)")
+    @GetMapping("/{uid}")
+    public ResponseEntity<ApiResponse<TagResponse>> getTag(@PathVariable String uid) {
+        return ResponseEntity.ok(ApiResponse.success(tagService.getTagByUid(uid)));
     }
 
     /**
      * Updates a tag - its color for any member of the household, its name for the admin.
      *
-     * @param id        the tag id
+     * @param uid       the tag's public UID
      * @param request   the new details
      * @param principal the authenticated caller
      * @return {@code 200 OK} with the updated tag
      */
     // Membership is the coarse right, which is all an expression can state: whether the name
     // may change depends on the body, so TagService refuses a rename by a plain member.
-    @PreAuthorize("@tagSecurity.canView(#id)")
-    @PutMapping("/{id}")
+    @PreAuthorize("@tagSecurity.canView(#uid)")
+    @PutMapping("/{uid}")
     public ResponseEntity<ApiResponse<TagResponse>> updateTag(
-            @PathVariable Long id, @Valid @RequestBody TagUpdateRequest request,
+            @PathVariable String uid, @Valid @RequestBody TagUpdateRequest request,
             @AuthenticationPrincipal AuthPrincipal principal) {
         return ResponseEntity.ok(ApiResponse.success(
-                tagService.updateTag(id, request, principal.userId())));
+                tagService.updateTag(uid, request, principal.userId())));
     }
 
     /**
      * Soft-deletes a tag.
      *
-     * @param id the tag id
+     * @param uid the tag's public UID
      * @return {@code 200 OK} with a confirmation message
      */
-    @PreAuthorize("@tagSecurity.canManage(#id)")
-    @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Void>> deleteTag(@PathVariable Long id) {
-        tagService.deleteTag(id);
+    @PreAuthorize("@tagSecurity.canManage(#uid)")
+    @DeleteMapping("/{uid}")
+    public ResponseEntity<ApiResponse<Void>> deleteTag(@PathVariable String uid) {
+        tagService.deleteTag(uid);
         return ResponseEntity.ok(ApiResponse.success("Tag deleted", null));
     }
 }

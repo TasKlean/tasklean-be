@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 @Builder
 public class TagResponse {
 
-    private Long id;
+    private String uid;
     private String name;
     private String color;
     private String groupUid;
@@ -21,7 +21,7 @@ public class TagResponse {
 
     public static TagResponse from(Tag tag) {
         return TagResponse.builder()
-                .id(tag.getIdTag())
+                .uid(tag.getUid())
                 .name(tag.getName())
                 .color(tag.getColor())
                 .groupUid(tag.getGroup().getUid())

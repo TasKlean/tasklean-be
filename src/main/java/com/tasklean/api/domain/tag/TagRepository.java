@@ -13,15 +13,23 @@ import java.util.Optional;
 public interface TagRepository extends JpaRepository<Tag, Long> {
 
     /**
-     * One live tag by id, for every path that answers with it or changes it.
+     * One live tag by uid, for every path that answers with it or changes it.
      *
-     * @param id the tag id
+     * @param uid the tag's public UID
      * @return the tag, or empty if it does not exist or has been deleted
      */
-    // The response names the household by uid, which is not an id and so is not served
-    // by the proxy. The resolvers keep the inherited findById, which stays graph-free.
+    // The response names the household by uid, which is not an id and so is not served by the
+    // proxy. The unfiltered lookup below stays graph-free, reading the group id alone.
     @EntityGraph(attributePaths = "group")
-    Optional<Tag> findByIdTagAndIsActiveTrue(Long id);
+    Optional<Tag> findByUidAndIsActiveTrue(String uid);
+
+    /**
+     * One tag by uid, deleted or not, for the authorization resolver and the audit trail.
+     *
+     * @param uid the tag's public UID
+     * @return the tag, or empty if nothing has that UID
+     */
+    Optional<Tag> findByUid(String uid);
 
     /**
      * A household's live tags whose name contains the given text, ordered by name. The search is

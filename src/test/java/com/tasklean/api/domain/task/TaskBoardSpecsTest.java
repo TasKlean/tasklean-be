@@ -52,7 +52,7 @@ class TaskBoardSpecsTest {
     void carryingTag_always_asksWithASubqueryRatherThanAJoin() {
         // A join returns a row per matching join row, which multiplies a task across the page and
         // corrupts the count the page numbers are derived from.
-        TaskBoardSpecs.carryingTag(7L).toPredicate(root, query, cb);
+        TaskBoardSpecs.carryingTag("tag-7").toPredicate(root, query, cb);
 
         verify(query).subquery(Long.class);
         verify(cb).exists(any());
@@ -61,7 +61,7 @@ class TaskBoardSpecsTest {
 
     @Test
     void carryingTag_always_ignoresADeletedTag() {
-        TaskBoardSpecs.carryingTag(7L).toPredicate(root, query, cb);
+        TaskBoardSpecs.carryingTag("tag-7").toPredicate(root, query, cb);
 
         verify(cb).isTrue(any());
     }
@@ -113,8 +113,8 @@ class TaskBoardSpecsTest {
     }
 
     @Test
-    void withPeopleFetched_contentQuery_fetchesTheHouseholdAndBothMemberships() {
-        TaskBoardSpecs.withPeopleFetched().toPredicate(root, query, cb);
+    void withResponseFetched_contentQuery_fetchesTheHouseholdAndBothMemberships() {
+        TaskBoardSpecs.withResponseFetched().toPredicate(root, query, cb);
 
         verify(root).fetch("group", JoinType.LEFT);
         verify(root).fetch("createdBy", JoinType.LEFT);
@@ -122,12 +122,19 @@ class TaskBoardSpecsTest {
     }
 
     @Test
-    void withPeopleFetched_countQuery_fetchesNothing() {
+    void withResponseFetched_contentQuery_fetchesTheCategoryItNamesByUid() {
+        TaskBoardSpecs.withResponseFetched().toPredicate(root, query, cb);
+
+        verify(root).fetch("category", JoinType.LEFT);
+    }
+
+    @Test
+    void withResponseFetched_countQuery_fetchesNothing() {
         // A fetch join on the count query leaves the fetched association with no owner in the
         // selection, and Hibernate rejects the statement outright.
         asCountQuery();
 
-        TaskBoardSpecs.withPeopleFetched().toPredicate(root, query, cb);
+        TaskBoardSpecs.withResponseFetched().toPredicate(root, query, cb);
 
         verify(root, never()).fetch(anyString(), any(JoinType.class));
     }

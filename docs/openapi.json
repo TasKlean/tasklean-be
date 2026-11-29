@@ -1,7 +1,7 @@
 {
   "openapi" : "3.1.0",
   "info" : {
-    "description" : "Household task management API.\n\nConventions callers need:\n- Every response is the envelope `{ success, message, data }`.\n- `user`, `group` and `task` are addressed by opaque `uid`; every other resource by numeric `id`.\n- Timestamps are UTC with no zone suffix — parse as UTC, convert for display.\n- Actors are derived from the token; never send a user or member id to identify the caller.\n- Errors: 400 validation, 401 unauthenticated, 403 forbidden, 404 not found, 409 duplicate or violated business rule, 429 rate limited (see `Retry-After`).\n- Role requirements are stated per operation and are not modelled in this spec.\n",
+    "description" : "Household task management API.\n\nConventions callers need:\n- Every response is the envelope `{ success, message, data }`.\n- Resources are addressed by an opaque `uid` - a household, a person, their membership, a chore, a category, a tag and an upload alike; a chore's history entry, a device and a notification by numeric `id`.\n- Timestamps are UTC with no zone suffix — parse as UTC, convert for display.\n- Actors are derived from the token; never send a user or member id to identify the caller.\n- Errors: 400 validation, 401 unauthenticated, 403 forbidden, 404 not found, 409 duplicate or violated business rule, 429 rate limited (see `Retry-After`).\n- Role requirements are stated per operation and are not modelled in this spec.\n",
     "title" : "TasKlean API",
     "version" : "0.0.1-SNAPSHOT"
   },
@@ -1272,18 +1272,17 @@
         "tags" : [ "Categories" ]
       }
     },
-    "/api/categories/{id}" : {
+    "/api/categories/{uid}" : {
       "delete" : {
         "description" : "Soft-deletes a category no task is filed under.",
         "operationId" : "deleteCategory",
         "parameters" : [ {
-          "description" : "the category id",
+          "description" : "the category's public UID",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -1317,16 +1316,15 @@
         "tags" : [ "Categories" ]
       },
       "get" : {
-        "description" : "Fetches a category by id.",
+        "description" : "Fetches a category by UID.",
         "operationId" : "getCategory",
         "parameters" : [ {
-          "description" : "the category id",
+          "description" : "the category's public UID",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -1356,20 +1354,19 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Fetches a category by id.",
+        "summary" : "Fetches a category by UID.",
         "tags" : [ "Categories" ]
       },
       "put" : {
         "description" : "Updates a category.",
         "operationId" : "updateCategory",
         "parameters" : [ {
-          "description" : "the category id",
+          "description" : "the category's public UID",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "requestBody" : {
@@ -2500,21 +2497,24 @@
             "type" : "boolean"
           }
         }, {
+          "description" : "Keeps the tasks filed under this category. A task with none is not one of them.",
           "in" : "query",
-          "name" : "categoryId",
+          "name" : "categoryUid",
           "required" : false,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
           }
         }, {
           "description" : "Keeps the tasks carrying this tag. A deleted tag matches nothing.",
           "in" : "query",
-          "name" : "tagId",
+          "name" : "tagUid",
           "required" : false,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
           }
         }, {
           "description" : "The priorities to keep, repeatable. Naming none keeps them all.",
@@ -2947,18 +2947,17 @@
         "tags" : [ "Tags" ]
       }
     },
-    "/api/tags/{id}" : {
+    "/api/tags/{uid}" : {
       "delete" : {
         "description" : "Soft-deletes a tag.",
         "operationId" : "deleteTag",
         "parameters" : [ {
-          "description" : "the tag id",
+          "description" : "the tag's public UID",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -2992,16 +2991,15 @@
         "tags" : [ "Tags" ]
       },
       "get" : {
-        "description" : "Fetches a tag by id.",
+        "description" : "Fetches a tag by UID.",
         "operationId" : "getTag",
         "parameters" : [ {
-          "description" : "the tag id",
+          "description" : "the tag's public UID",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -3031,20 +3029,19 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Fetches a tag by id.",
+        "summary" : "Fetches a tag by UID.",
         "tags" : [ "Tags" ]
       },
       "put" : {
         "description" : "Updates a tag - its color for any member of the household, its name for the admin.",
         "operationId" : "updateTag",
         "parameters" : [ {
-          "description" : "the tag id",
+          "description" : "the tag's public UID",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "requestBody" : {
@@ -5006,11 +5003,10 @@
           "icon" : {
             "type" : "string"
           },
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "name" : {
+            "type" : "string"
+          },
+          "uid" : {
             "type" : "string"
           }
         }
@@ -5793,11 +5789,10 @@
           "groupUid" : {
             "type" : "string"
           },
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "name" : {
+            "type" : "string"
+          },
+          "uid" : {
             "type" : "string"
           }
         }
@@ -5918,9 +5913,11 @@
             "maxLength" : 100,
             "minLength" : 0
           },
-          "categoryId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "categoryUid" : {
+            "type" : "string",
+            "description" : "The uid of the category it is filed under. Omitted, the task is unclassified.",
+            "maxLength" : 100,
+            "minLength" : 0
           },
           "defaultAssigneeUid" : {
             "type" : "string",
@@ -6016,9 +6013,8 @@
           "assignedTo" : {
             "$ref" : "#/components/schemas/MemberSummaryResponse"
           },
-          "categoryId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "categoryUid" : {
+            "type" : "string"
           },
           "createdBy" : {
             "$ref" : "#/components/schemas/MemberSummaryResponse"
@@ -6132,9 +6128,11 @@
             "maxLength" : 100,
             "minLength" : 0
           },
-          "categoryId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "categoryUid" : {
+            "type" : "string",
+            "description" : "The uid of the category it is filed under. Omitted, the task is unclassified.",
+            "maxLength" : 100,
+            "minLength" : 0
           },
           "defaultAssigneeUid" : {
             "type" : "string",

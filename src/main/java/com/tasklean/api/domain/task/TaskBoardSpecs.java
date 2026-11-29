@@ -29,10 +29,8 @@ final class TaskBoardSpecs {
     private static final String DEFAULT_ASSIGNEE = "defaultAssignee";
     private static final String DATE_CREATED = "dateCreated";
     private static final String GROUP = "group";
-    private static final String ID_CATEGORY = "idCategory";
     private static final String ID_GROUP = "idGroup";
     private static final String ID_GROUP_MEMBER = "idGroupMember";
-    private static final String ID_TAG = "idTag";
     private static final String ID_TASK = "idTask";
     private static final String IS_ACTIVE = "isActive";
     private static final String NAME = "name";
@@ -41,6 +39,7 @@ final class TaskBoardSpecs {
     private static final String STATUS = "status";
     private static final String TAG = "tag";
     private static final String TASK = "task";
+    private static final String UID = "uid";
     private static final String USER = "user";
 
     private TaskBoardSpecs() {
@@ -90,11 +89,11 @@ final class TaskBoardSpecs {
     /**
      * Keeps the tasks filed under one category.
      *
-     * @param categoryId the category id
+     * @param categoryUid the category's public UID
      * @return the specification
      */
-    public static Specification<Task> inCategory(Long categoryId) {
-        return (root, query, cb) -> cb.equal(root.get(CATEGORY).get(ID_CATEGORY), categoryId);
+    public static Specification<Task> inCategory(String categoryUid) {
+        return (root, query, cb) -> cb.equal(root.get(CATEGORY).get(UID), categoryUid);
     }
 
     /**
@@ -102,16 +101,16 @@ final class TaskBoardSpecs {
      * A join would return a row per matching join row, which multiplies a task across the page and
      * corrupts both the count and the paging.
      *
-     * @param tagId the tag id
+     * @param tagUid the tag's public UID
      * @return the specification
      */
-    public static Specification<Task> carryingTag(Long tagId) {
+    public static Specification<Task> carryingTag(String tagUid) {
         return (root, query, cb) -> {
             Subquery<Long> carried = query.subquery(Long.class);
             Root<TaskTag> link = carried.from(TaskTag.class);
             carried.select(cb.literal(1L)).where(
                     cb.equal(link.get(TASK).get(ID_TASK), root.get(ID_TASK)),
-                    cb.equal(link.get(TAG).get(ID_TAG), tagId),
+                    cb.equal(link.get(TAG).get(UID), tagUid),
                     // A deleted tag stops matching, the same way it stops being listed on a task.
                     cb.isTrue(link.get(TAG).get(IS_ACTIVE)));
             return cb.exists(carried);
@@ -167,12 +166,13 @@ final class TaskBoardSpecs {
     }
 
     /**
-     * Fetches the household and the people behind both memberships, since the response renders
-     * their names rather than their ids.
+     * Fetches everything the response reads off an association: the household, the people behind
+     * both memberships, and the category. The board maps its page after the query has returned,
+     * and {@code open-in-view} is off, so anything left as a proxy is read detached.
      *
      * @return the specification, which adds no predicate of its own
      */
-    public static Specification<Task> withPeopleFetched() {
+    public static Specification<Task> withResponseFetched() {
         return (root, query, cb) -> {
             // Not on the count query: a fetch join there leaves the fetched association with no
             // owner in the selection and Hibernate rejects the statement.
@@ -181,6 +181,9 @@ final class TaskBoardSpecs {
                 root.fetch(CREATED_BY, JoinType.LEFT).fetch(USER, JoinType.LEFT);
                 root.fetch(ASSIGNED_TO, JoinType.LEFT).fetch(USER, JoinType.LEFT);
                 root.fetch(DEFAULT_ASSIGNEE, JoinType.LEFT).fetch(USER, JoinType.LEFT);
+                // The response names the category by uid, which a proxy cannot serve: an id comes
+                // off the proxy itself, where anything else initializes it.
+                root.fetch(CATEGORY, JoinType.LEFT);
             }
             return null;
         };

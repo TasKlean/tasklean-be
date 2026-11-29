@@ -518,10 +518,10 @@ class TaskServiceTest {
     @Test
     void createTask_categoryFromAnotherHousehold_isNotFound() {
         callerIsAMember();
-        when(categoryRepository.findById(3L)).thenReturn(Optional.of(Category.builder()
-                .idCategory(3L).isActive(true).group(Group.builder().idGroup(77L).build()).build()));
+        when(categoryRepository.findByUidAndIsActiveTrue("cat-3")).thenReturn(Optional.of(Category.builder()
+                .uid("cat-3").isActive(true).group(Group.builder().idGroup(77L).build()).build()));
         TaskCreateRequest r = createRequest();
-        r.setCategoryId(3L);
+        r.setCategoryUid("cat-3");
 
         assertThatThrownBy(() -> taskService.createTask(r, CALLER_USER_ID))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -633,14 +633,14 @@ class TaskServiceTest {
         r.setEstimatedTimeMinutes(20);
         r.setAssignedToUid("gm-6");
         r.setDefaultAssigneeUid("gm-9");
-        r.setCategoryId(3L);
+        r.setCategoryUid("cat-3");
         r.setTagNames(List.of("Kitchen"));
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task()));
         when(groupMemberRepository.findByUid("gm-6")).thenReturn(Optional.of(member(6L)));
         when(groupMemberRepository.findByUid("gm-9")).thenReturn(Optional.of(member(9L)));
         resolvesTo(tag(7L, "Kitchen"));
-        when(categoryRepository.findById(3L)).thenReturn(Optional.of(
-                Category.builder().idCategory(3L).isActive(true).group(group()).build()));
+        when(categoryRepository.findByUidAndIsActiveTrue("cat-3")).thenReturn(Optional.of(
+                Category.builder().idCategory(3L).uid("cat-3").isActive(true).group(group()).build()));
         savesWhatItIsGiven();
 
         taskService.updateTask("tsk-1", r, CALLER_USER_ID);
@@ -651,7 +651,7 @@ class TaskServiceTest {
         assertThat(capturedChanges().fields()).containsExactly(
                 "name", "description", "priority", "recurrenceType", "nextDueDate",
                 "requiresPhotoProof", "estimatedTimeMinutes", "assignedToUid",
-                "defaultAssigneeUid", "categoryId", "tagNames");
+                "defaultAssigneeUid", "categoryUid", "tagNames");
     }
 
     @Test

@@ -1,9 +1,13 @@
 package com.tasklean.api.domain.auditlog;
 
+import com.tasklean.api.domain.category.Category;
+import com.tasklean.api.domain.category.CategoryRepository;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
+import com.tasklean.api.domain.tag.Tag;
+import com.tasklean.api.domain.tag.TagRepository;
 import com.tasklean.api.domain.task.Task;
 import com.tasklean.api.domain.task.TaskRepository;
 import com.tasklean.api.domain.user.User;
@@ -39,6 +43,12 @@ class AuditEntityRefsTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private CategoryRepository categoryRepository;
+
+    @Mock
+    private TagRepository tagRepository;
 
     @InjectMocks
     private AuditEntityRefs auditEntityRefs;
@@ -89,15 +99,20 @@ class AuditEntityRefsTest {
     }
 
     @Test
-    void resolve_idAddressedTypes_needNoLookup() {
-        // Category and Tag are addressed by their Long id everywhere in the API, so that id
-        // already is the external reference - a query would answer its own question.
+    void resolve_labelEntries_useTheirUids() {
+        // Looked up by the id the trail stored, so an entry written before these had a uid still
+        // resolves - the column keeps the primary key either way.
+        when(categoryRepository.findAllById(Set.of(4L)))
+                .thenReturn(List.of(Category.builder().idCategory(4L).uid("cat-4").build()));
+        when(tagRepository.findAllById(Set.of(8L)))
+                .thenReturn(List.of(Tag.builder().idTag(8L).uid("tag-8").build()));
+
         Map<AuditEntityRefs.EntityKey, String> refs = auditEntityRefs.resolve(List.of(
                 entry(AuditEntityType.CATEGORY, 4L),
                 entry(AuditEntityType.TAG, 8L)));
 
-        assertThat(refs).containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.CATEGORY, 4L), "4")
-                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.TAG, 8L), "8");
+        assertThat(refs).containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.CATEGORY, 4L), "cat-4")
+                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.TAG, 8L), "tag-8");
         verify(taskRepository, never()).findAllById(any());
     }
 
@@ -122,17 +137,19 @@ class AuditEntityRefsTest {
     }
 
     @Test
-    void resolveId_idAddressedType_parsesTheReferenceItself() {
-        // Category, Tag and TaskCompletion have no uid, so their id is already the reference.
-        assertThat(auditEntityRefs.resolveId(AuditEntityType.CATEGORY, "4")).contains(4L);
+    void resolveId_label_findsTheStoredId() {
+        when(categoryRepository.findByUid("cat-4"))
+                .thenReturn(Optional.of(Category.builder().idCategory(4L).build()));
 
+        assertThat(auditEntityRefs.resolveId(AuditEntityType.CATEGORY, "cat-4")).contains(4L);
         verify(taskRepository, never()).findByUid(any());
     }
 
     @Test
-    void resolveId_idAddressedTypeGivenAUid_isEmptyRatherThanThrowing() {
-        // A caller can send anything; an unparseable reference is a feed with nothing in it.
-        assertThat(auditEntityRefs.resolveId(AuditEntityType.TAG, "not-a-number")).isEmpty();
+    void resolveId_typeThisVersionDoesNotKnow_isEmpty() {
+        // Every type the trail carries is uid-addressed now, so there is nothing sensible to make
+        // of a reference under an unknown one - and a caller can send anything.
+        assertThat(auditEntityRefs.resolveId("WHATEVER", "4")).isEmpty();
     }
 
     @Test

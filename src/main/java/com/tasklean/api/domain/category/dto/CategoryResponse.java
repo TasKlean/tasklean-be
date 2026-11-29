@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 @Builder
 public class CategoryResponse {
 
-    private Long id;
+    private String uid;
     private String name;
     private String color;
     private String icon;
@@ -22,7 +22,7 @@ public class CategoryResponse {
 
     public static CategoryResponse from(Category category) {
         return CategoryResponse.builder()
-                .id(category.getIdCategory())
+                .uid(category.getUid())
                 .name(category.getName())
                 .color(category.getColor())
                 .icon(category.getIcon())

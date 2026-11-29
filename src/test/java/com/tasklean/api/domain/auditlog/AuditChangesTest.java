@@ -73,8 +73,8 @@ class AuditChangesTest {
 
     @Test
     void track_equalValues_namesNothing() {
-        assertThat(AuditChanges.create().track("categoryId", 3L, 3L).fields()).isEmpty();
-        assertThat(AuditChanges.create().track("categoryId", null, null).fields()).isEmpty();
+        assertThat(AuditChanges.create().track("categoryUid", 3L, 3L).fields()).isEmpty();
+        assertThat(AuditChanges.create().track("categoryUid", null, null).fields()).isEmpty();
     }
 
     @Test

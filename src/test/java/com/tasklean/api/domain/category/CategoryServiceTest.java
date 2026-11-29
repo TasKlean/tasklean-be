@@ -42,13 +42,15 @@ class CategoryServiceTest {
     private CategoryService categoryService;
 
     private static final Long GROUP_ID = 10L;
+    private static final String UID = "cat-1";
 
     private Group group() {
         return Group.builder().idGroup(GROUP_ID).uid("grp-1").isActive(true).build();
     }
 
     private Category category(Long id, String name) {
-        return Category.builder().idCategory(id).name(name).isActive(true).group(group()).build();
+        return Category.builder().idCategory(id).uid("cat-" + id).name(name)
+                .isActive(true).group(group()).build();
     }
 
     private CategoryCreateRequest createRequest(String name) {
@@ -80,18 +82,18 @@ class CategoryServiceTest {
     }
 
     @Test
-    void getCategoryById_found_returnsIt() {
-        when(categoryRepository.findByIdCategoryAndIsActiveTrue(1L))
+    void getCategoryByUid_found_returnsIt() {
+        when(categoryRepository.findByUidAndIsActiveTrue(UID))
                 .thenReturn(Optional.of(category(1L, "Kitchen")));
 
-        assertThat(categoryService.getCategoryById(1L).getName()).isEqualTo("Kitchen");
+        assertThat(categoryService.getCategoryByUid(UID).getName()).isEqualTo("Kitchen");
     }
 
     @Test
-    void getCategoryById_deleted_isNotFound() {
-        when(categoryRepository.findByIdCategoryAndIsActiveTrue(1L)).thenReturn(Optional.empty());
+    void getCategoryByUid_deleted_isNotFound() {
+        when(categoryRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> categoryService.getCategoryById(1L))
+        assertThatThrownBy(() -> categoryService.getCategoryByUid(UID))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -123,6 +125,9 @@ class CategoryServiceTest {
 
         assertThat(saved().getIdCategory()).isNull();
         assertThat(saved().getIsActive()).isTrue();
+        // Addressed by uid from here on, so the row cannot be inserted without one: the column is
+        // NOT NULL and nothing else ever fills it in.
+        assertThat(saved().getUid()).isNotBlank();
     }
 
     @Test
@@ -162,6 +167,9 @@ class CategoryServiceTest {
         assertThat(saved().getIdCategory()).isEqualTo(1L);
         assertThat(saved().getIsActive()).isTrue();
         assertThat(saved().getColor()).isEqualTo("#FF6B35");
+        // And by the uid it already had: a client that bookmarked the category before it was
+        // deleted is addressing the same filing afterwards.
+        assertThat(saved().getUid()).isEqualTo(UID);
     }
 
     @Test
@@ -174,12 +182,12 @@ class CategoryServiceTest {
 
     @Test
     void updateCategory_newName_appliesIt() {
-        when(categoryRepository.findByIdCategoryAndIsActiveTrue(1L))
+        when(categoryRepository.findByUidAndIsActiveTrue(UID))
                 .thenReturn(Optional.of(category(1L, "Kitchen")));
         when(categoryRepository.findByGroupAndName(GROUP_ID, "Scullery")).thenReturn(Optional.empty());
         savesWhatItIsGiven();
 
-        categoryService.updateCategory(1L, updateRequest("Scullery"));
+        categoryService.updateCategory(UID, updateRequest("Scullery"));
 
         assertThat(saved().getName()).isEqualTo("Scullery");
     }
@@ -188,24 +196,24 @@ class CategoryServiceTest {
     void updateCategory_keepingItsOwnName_isAllowed() {
         // The collision check has to exclude the row being edited, or saving a colour change
         // alone would report the category as a duplicate of itself.
-        when(categoryRepository.findByIdCategoryAndIsActiveTrue(1L))
+        when(categoryRepository.findByUidAndIsActiveTrue(UID))
                 .thenReturn(Optional.of(category(1L, "Kitchen")));
         when(categoryRepository.findByGroupAndName(GROUP_ID, "Kitchen"))
                 .thenReturn(Optional.of(category(1L, "Kitchen")));
         savesWhatItIsGiven();
 
-        assertThat(categoryService.updateCategory(1L, updateRequest("Kitchen")).getName())
+        assertThat(categoryService.updateCategory(UID, updateRequest("Kitchen")).getName())
                 .isEqualTo("Kitchen");
     }
 
     @Test
     void updateCategory_nameOfAnother_isRefused() {
-        when(categoryRepository.findByIdCategoryAndIsActiveTrue(1L))
+        when(categoryRepository.findByUidAndIsActiveTrue(UID))
                 .thenReturn(Optional.of(category(1L, "Kitchen")));
         when(categoryRepository.findByGroupAndName(GROUP_ID, "Bathroom"))
                 .thenReturn(Optional.of(category(2L, "Bathroom")));
 
-        assertThatThrownBy(() -> categoryService.updateCategory(1L, updateRequest("Bathroom")))
+        assertThatThrownBy(() -> categoryService.updateCategory(UID, updateRequest("Bathroom")))
                 .isInstanceOf(DuplicateResourceException.class);
         verify(categoryRepository, never()).save(any());
     }
@@ -216,29 +224,29 @@ class CategoryServiceTest {
         // otherwise surface as a constraint violation instead of a 409.
         Category deleted = category(2L, "Bathroom");
         deleted.setIsActive(false);
-        when(categoryRepository.findByIdCategoryAndIsActiveTrue(1L))
+        when(categoryRepository.findByUidAndIsActiveTrue(UID))
                 .thenReturn(Optional.of(category(1L, "Kitchen")));
         when(categoryRepository.findByGroupAndName(GROUP_ID, "Bathroom")).thenReturn(Optional.of(deleted));
 
-        assertThatThrownBy(() -> categoryService.updateCategory(1L, updateRequest("Bathroom")))
+        assertThatThrownBy(() -> categoryService.updateCategory(UID, updateRequest("Bathroom")))
                 .isInstanceOf(DuplicateResourceException.class);
     }
 
     @Test
     void updateCategory_deleted_isNotFound() {
-        when(categoryRepository.findByIdCategoryAndIsActiveTrue(1L)).thenReturn(Optional.empty());
+        when(categoryRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> categoryService.updateCategory(1L, updateRequest("Scullery")))
+        assertThatThrownBy(() -> categoryService.updateCategory(UID, updateRequest("Scullery")))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test
     void deleteCategory_unused_marksItInactive() {
-        when(categoryRepository.findByIdCategoryAndIsActiveTrue(1L))
+        when(categoryRepository.findByUidAndIsActiveTrue(UID))
                 .thenReturn(Optional.of(category(1L, "Kitchen")));
         when(taskRepository.countActiveByCategory(1L)).thenReturn(0L);
 
-        categoryService.deleteCategory(1L);
+        categoryService.deleteCategory(UID);
 
         assertThat(saved().getIsActive()).isFalse();
         verify(auditLogService).recordEvent(eq(AuditEntityType.CATEGORY), eq(1L),
@@ -247,12 +255,12 @@ class CategoryServiceTest {
 
     @Test
     void deleteCategory_stillUsedByTasks_isRefused() {
-        when(categoryRepository.findByIdCategoryAndIsActiveTrue(1L))
+        when(categoryRepository.findByUidAndIsActiveTrue(UID))
                 .thenReturn(Optional.of(category(1L, "Kitchen")));
         when(taskRepository.countActiveByCategory(1L)).thenReturn(3L);
 
         // Refused rather than clearing the category off three chores as a side effect.
-        assertThatThrownBy(() -> categoryService.deleteCategory(1L))
+        assertThatThrownBy(() -> categoryService.deleteCategory(UID))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("3");
         verify(categoryRepository, never()).save(any());
@@ -260,9 +268,9 @@ class CategoryServiceTest {
 
     @Test
     void deleteCategory_alreadyDeleted_isNotFound() {
-        when(categoryRepository.findByIdCategoryAndIsActiveTrue(1L)).thenReturn(Optional.empty());
+        when(categoryRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> categoryService.deleteCategory(1L))
+        assertThatThrownBy(() -> categoryService.deleteCategory(UID))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 }

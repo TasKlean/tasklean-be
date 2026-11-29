@@ -45,13 +45,15 @@ class TagServiceTest {
 
     private static final Long GROUP_ID = 10L;
     private static final Long CALLER_USER_ID = 99L;
+    private static final String UID = "tag-1";
 
     private Group group() {
         return Group.builder().idGroup(GROUP_ID).uid("grp-1").isActive(true).build();
     }
 
     private Tag tag(Long id, String name) {
-        return Tag.builder().idTag(id).name(name).isActive(true).group(group()).build();
+        return Tag.builder().idTag(id).uid("tag-" + id).name(name)
+                .isActive(true).group(group()).build();
     }
 
     private TagCreateRequest createRequest(String name) {
@@ -89,17 +91,17 @@ class TagServiceTest {
     }
 
     @Test
-    void getTagById_found_returnsIt() {
-        when(tagRepository.findByIdTagAndIsActiveTrue(1L)).thenReturn(Optional.of(tag(1L, "quick")));
+    void getTagByUid_found_returnsIt() {
+        when(tagRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.of(tag(1L, "quick")));
 
-        assertThat(tagService.getTagById(1L).getName()).isEqualTo("quick");
+        assertThat(tagService.getTagByUid(UID).getName()).isEqualTo("quick");
     }
 
     @Test
-    void getTagById_deleted_isNotFound() {
-        when(tagRepository.findByIdTagAndIsActiveTrue(1L)).thenReturn(Optional.empty());
+    void getTagByUid_deleted_isNotFound() {
+        when(tagRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> tagService.getTagById(1L))
+        assertThatThrownBy(() -> tagService.getTagByUid(UID))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -139,6 +141,9 @@ class TagServiceTest {
 
         assertThat(saved().getIdTag()).isNull();
         assertThat(saved().getIsActive()).isTrue();
+        // Addressed by uid from here on, so the row cannot be inserted without one: the column is
+        // NOT NULL and nothing else ever fills it in.
+        assertThat(saved().getUid()).isNotBlank();
     }
 
     @Test
@@ -171,44 +176,46 @@ class TagServiceTest {
 
         tagService.createTag(createRequest("quick"));
 
-        // The same label coming back, with whatever it was already attached to.
+        // The same label coming back, with whatever it was already attached to - and under the
+        // uid it already had, so a client addressing it before the delete still can.
         assertThat(saved().getIdTag()).isEqualTo(1L);
         assertThat(saved().getIsActive()).isTrue();
+        assertThat(saved().getUid()).isEqualTo(UID);
     }
 
     @Test
     void updateTag_keepingItsOwnName_isAllowed() {
-        when(tagRepository.findByIdTagAndIsActiveTrue(1L)).thenReturn(Optional.of(tag(1L, "quick")));
+        when(tagRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.of(tag(1L, "quick")));
         when(tagRepository.findByGroupAndName(GROUP_ID, "quick")).thenReturn(Optional.of(tag(1L, "quick")));
         savesWhatItIsGiven();
 
         // Its own name back is no rename, so no membership is looked up at all.
-        assertThat(tagService.updateTag(1L, updateRequest("quick"), CALLER_USER_ID).getName())
+        assertThat(tagService.updateTag(UID, updateRequest("quick"), CALLER_USER_ID).getName())
                 .isEqualTo("quick");
     }
 
     @Test
     void updateTag_nameOfAnother_isRefused() {
-        when(tagRepository.findByIdTagAndIsActiveTrue(1L)).thenReturn(Optional.of(tag(1L, "quick")));
+        when(tagRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.of(tag(1L, "quick")));
         when(tagRepository.findByGroupAndName(GROUP_ID, "weekly")).thenReturn(Optional.of(tag(2L, "weekly")));
         callerIs(GroupRole.GROUP_ADMIN);
 
-        assertThatThrownBy(() -> tagService.updateTag(1L, updateRequest("weekly"), CALLER_USER_ID))
+        assertThatThrownBy(() -> tagService.updateTag(UID, updateRequest("weekly"), CALLER_USER_ID))
                 .isInstanceOf(DuplicateResourceException.class);
         verify(tagRepository, never()).save(any());
     }
 
     @Test
     void updateTag_deleted_isNotFound() {
-        when(tagRepository.findByIdTagAndIsActiveTrue(1L)).thenReturn(Optional.empty());
+        when(tagRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> tagService.updateTag(1L, updateRequest("weekly"), CALLER_USER_ID))
+        assertThatThrownBy(() -> tagService.updateTag(UID, updateRequest("weekly"), CALLER_USER_ID))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test
     void updateTag_colorByAPlainMember_isApplied() {
-        when(tagRepository.findByIdTagAndIsActiveTrue(1L)).thenReturn(Optional.of(tag(1L, "quick")));
+        when(tagRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.of(tag(1L, "quick")));
         when(tagRepository.findByGroupAndName(GROUP_ID, "quick")).thenReturn(Optional.of(tag(1L, "quick")));
         savesWhatItIsGiven();
         TagUpdateRequest r = updateRequest("quick");
@@ -216,59 +223,59 @@ class TagServiceTest {
 
         // A color is presentational, and the member who added the label should be able to
         // pick one without finding an admin.
-        assertThat(tagService.updateTag(1L, r, CALLER_USER_ID).getColor()).isEqualTo("#2ECC71");
+        assertThat(tagService.updateTag(UID, r, CALLER_USER_ID).getColor()).isEqualTo("#2ECC71");
     }
 
     @Test
     void updateTag_renameByAPlainMember_isRefused() {
-        when(tagRepository.findByIdTagAndIsActiveTrue(1L)).thenReturn(Optional.of(tag(1L, "quick")));
+        when(tagRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.of(tag(1L, "quick")));
         callerIs(GroupRole.GROUP_MEMBER);
 
         // The name is what every other member reads off their own tasks.
-        assertThatThrownBy(() -> tagService.updateTag(1L, updateRequest("weekly"), CALLER_USER_ID))
+        assertThatThrownBy(() -> tagService.updateTag(UID, updateRequest("weekly"), CALLER_USER_ID))
                 .isInstanceOf(AccessDeniedException.class);
         verify(tagRepository, never()).save(any());
     }
 
     @Test
     void updateTag_renameByTheHouseholdAdmin_isApplied() {
-        when(tagRepository.findByIdTagAndIsActiveTrue(1L)).thenReturn(Optional.of(tag(1L, "quick")));
+        when(tagRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.of(tag(1L, "quick")));
         when(tagRepository.findByGroupAndName(GROUP_ID, "weekly")).thenReturn(Optional.empty());
         callerIs(GroupRole.GROUP_ADMIN);
         savesWhatItIsGiven();
 
-        assertThat(tagService.updateTag(1L, updateRequest("weekly"), CALLER_USER_ID).getName())
+        assertThat(tagService.updateTag(UID, updateRequest("weekly"), CALLER_USER_ID).getName())
                 .isEqualTo("weekly");
     }
 
     @Test
     void updateTag_changingOnlyTheCase_countsAsARename() {
-        when(tagRepository.findByIdTagAndIsActiveTrue(1L)).thenReturn(Optional.of(tag(1L, "quick")));
+        when(tagRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.of(tag(1L, "quick")));
         callerIs(GroupRole.GROUP_MEMBER);
 
         // The stored spelling is the one the household sees, so a member cannot restyle it.
-        assertThatThrownBy(() -> tagService.updateTag(1L, updateRequest("QUICK"), CALLER_USER_ID))
+        assertThatThrownBy(() -> tagService.updateTag(UID, updateRequest("QUICK"), CALLER_USER_ID))
                 .isInstanceOf(AccessDeniedException.class);
     }
 
     @Test
     void updateTag_renameByAnAdminWhoHasLeft_isRefused() {
-        when(tagRepository.findByIdTagAndIsActiveTrue(1L)).thenReturn(Optional.of(tag(1L, "quick")));
+        when(tagRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.of(tag(1L, "quick")));
         when(groupMemberRepository.findByUserIdUserAndGroupIdGroup(CALLER_USER_ID, GROUP_ID))
                 .thenReturn(Optional.of(GroupMember.builder().idGroupMember(4L)
                         .role(GroupRole.GROUP_ADMIN).isActive(false).group(group()).build()));
 
         // Unreachable through the endpoint, whose resolver already demands an active
         // membership - asserted so the service does not rely on that from a future caller.
-        assertThatThrownBy(() -> tagService.updateTag(1L, updateRequest("weekly"), CALLER_USER_ID))
+        assertThatThrownBy(() -> tagService.updateTag(UID, updateRequest("weekly"), CALLER_USER_ID))
                 .isInstanceOf(AccessDeniedException.class);
     }
 
     @Test
     void deleteTag_marksItInactive() {
-        when(tagRepository.findByIdTagAndIsActiveTrue(1L)).thenReturn(Optional.of(tag(1L, "quick")));
+        when(tagRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.of(tag(1L, "quick")));
 
-        tagService.deleteTag(1L);
+        tagService.deleteTag(UID);
 
         // No usage check, unlike a category: a tag is a loose label, so the tasks carrying it just
         // stop showing it.
@@ -279,9 +286,9 @@ class TagServiceTest {
 
     @Test
     void deleteTag_alreadyDeleted_isNotFound() {
-        when(tagRepository.findByIdTagAndIsActiveTrue(1L)).thenReturn(Optional.empty());
+        when(tagRepository.findByUidAndIsActiveTrue(UID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> tagService.deleteTag(1L))
+        assertThatThrownBy(() -> tagService.deleteTag(UID))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 }

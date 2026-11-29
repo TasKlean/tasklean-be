@@ -13,15 +13,23 @@ import java.util.Optional;
 public interface CategoryRepository extends JpaRepository<Category, Long> {
 
     /**
-     * One live category by id, for every path that answers with it or changes it.
+     * One live category by uid, for every path that answers with it or changes it.
      *
-     * @param id the category id
+     * @param uid the category's public UID
      * @return the category, or empty if it does not exist or has been deleted
      */
-    // The response names the household by uid, which is not an id and so is not served
-    // by the proxy. The resolvers keep the inherited findById, which stays graph-free.
+    // The response names the household by uid, which is not an id and so is not served by the
+    // proxy. The unfiltered lookup below stays graph-free, reading the group id alone.
     @EntityGraph(attributePaths = "group")
-    Optional<Category> findByIdCategoryAndIsActiveTrue(Long id);
+    Optional<Category> findByUidAndIsActiveTrue(String uid);
+
+    /**
+     * One category by uid, deleted or not, for the authorization resolver and the audit trail.
+     *
+     * @param uid the category's public UID
+     * @return the category, or empty if nothing has that UID
+     */
+    Optional<Category> findByUid(String uid);
 
     /**
      * A household's live categories, ordered by name.

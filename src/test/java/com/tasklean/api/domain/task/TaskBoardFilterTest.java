@@ -174,9 +174,23 @@ class TaskBoardFilterTest {
     }
 
     @Test
+    void narrow_blankLabels_countAsNoneAsked() {
+        TaskBoardFilterRequest r = asked();
+        r.setCategoryUid("   ");
+        r.setTagUid("");
+
+        apply(taskBoardFilter.narrow(GROUP_ID, r));
+
+        // "categoryUid=" with nothing after it used to bind a Long to null and so filter nothing.
+        // A uid arrives as text, which would narrow to a board no row can match.
+        verify(root, never()).get("category");
+        verify(query, never()).subquery(Long.class);
+    }
+
+    @Test
     void narrow_aTag_asksForTheTasksCarryingIt() {
         TaskBoardFilterRequest r = asked();
-        r.setTagId(7L);
+        r.setTagUid("tag-7");
 
         apply(taskBoardFilter.narrow(GROUP_ID, r));
 

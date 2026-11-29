@@ -42,12 +42,14 @@ class TaskBoardFilter {
     public Specification<Task> narrow(Long groupId, TaskBoardFilterRequest query) {
         Specification<Task> spec = TaskBoardSpecs.liveInGroup(groupId)
                 .and(TaskBoardSpecs.withStatusIn(statuses(query.getStatus())))
-                .and(TaskBoardSpecs.withPeopleFetched())
+                .and(TaskBoardSpecs.withResponseFetched())
                 .and(TaskBoardSpecs.ordered(query.getSort()));
 
         spec = byAssignee(spec, groupId, query);
-        spec = and(spec, query.getCategoryId(), TaskBoardSpecs::inCategory);
-        spec = and(spec, query.getTagId(), TaskBoardSpecs::carryingTag);
+        // Trimmed, so "categoryUid=" with nothing after it is an absent filter rather than one
+        // nothing can match - a uid arrives as text, where an empty Long simply bound to null.
+        spec = and(spec, trimmed(query.getCategoryUid()), TaskBoardSpecs::inCategory);
+        spec = and(spec, trimmed(query.getTagUid()), TaskBoardSpecs::carryingTag);
 
         Set<TaskPriority> priorities = priorities(query.getPriority());
         if (!priorities.isEmpty()) {
@@ -123,8 +125,8 @@ class TaskBoardFilter {
         return (root, query, cb) -> cb.disjunction();
     }
 
-    private Specification<Task> and(Specification<Task> spec, Long value,
-                                    Function<Long, Specification<Task>> of) {
+    private <T> Specification<Task> and(Specification<Task> spec, T value,
+                                        Function<T, Specification<Task>> of) {
         return value == null ? spec : spec.and(of.apply(value));
     }
 

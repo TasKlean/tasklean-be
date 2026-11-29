@@ -19,6 +19,9 @@ public class Category extends BaseEntity {
     @Column(name = "id_category")
     private Long idCategory;
 
+    @Column(name = "uid", unique = true, nullable = false, length = 500)
+    private String uid;
+
     @Column(name = "name", nullable = false, length = 100)
     private String name;
 

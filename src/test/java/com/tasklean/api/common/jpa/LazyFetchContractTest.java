@@ -42,18 +42,20 @@ class LazyFetchContractTest {
     void taskFinder_fetchesTheHouseholdAndThePeople() throws Exception {
         // TaskResponse reads the group's uid and the names behind both memberships.
         // defaultAssignee among them: TaskResponse publishes the owner's name, not just an id.
+        // The category too, since it is named by uid: an id alone needed no fetch at all.
         assertThat(pathsOf(TaskRepository.class, "findDetailedByUidAndIsActiveTrue", String.class))
-                .contains("group", "createdBy.user", "assignedTo.user", "defaultAssignee.user");
+                .contains("group", "createdBy.user", "assignedTo.user", "defaultAssignee.user",
+                        "category");
     }
 
     @Test
     void labelFinders_fetchTheHousehold() throws Exception {
         // Both responses name the household by uid, which a proxy cannot serve.
-        assertThat(pathsOf(CategoryRepository.class, "findByIdCategoryAndIsActiveTrue", Long.class))
+        assertThat(pathsOf(CategoryRepository.class, "findByUidAndIsActiveTrue", String.class))
                 .contains("group");
         assertThat(pathsOf(CategoryRepository.class,
                 "findByGroupIdGroupAndIsActiveTrueOrderByName", Long.class)).contains("group");
-        assertThat(pathsOf(TagRepository.class, "findByIdTagAndIsActiveTrue", Long.class))
+        assertThat(pathsOf(TagRepository.class, "findByUidAndIsActiveTrue", String.class))
                 .contains("group");
         assertThat(pathsOf(TagRepository.class, "searchActive", Long.class, String.class))
                 .contains("group");
@@ -74,6 +76,16 @@ class LazyFetchContractTest {
         Method method = TaskRepository.class.getMethod("findByUid", String.class);
 
         assertThat(method.getAnnotation(EntityGraph.class)).isNull();
+    }
+
+    @Test
+    void labelAuthorizationFinders_stayLean() throws Exception {
+        // CategorySecurity and TagSecurity read the group id alone, which a proxy serves, and the
+        // audit trail reads the id behind a uid - neither pays for the join the responses need.
+        assertThat(CategoryRepository.class.getMethod("findByUid", String.class)
+                .getAnnotation(EntityGraph.class)).isNull();
+        assertThat(TagRepository.class.getMethod("findByUid", String.class)
+                .getAnnotation(EntityGraph.class)).isNull();
     }
 
     @Test

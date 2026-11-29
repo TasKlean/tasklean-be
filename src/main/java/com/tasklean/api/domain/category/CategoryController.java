@@ -40,41 +40,41 @@ public class CategoryController {
     }
 
     /**
-     * Fetches a category by id.
+     * Fetches a category by UID.
      *
-     * @param id the category id
+     * @param uid the category's public UID
      * @return {@code 200 OK} with the category
      */
-    @PreAuthorize("@categorySecurity.canView(#id)")
-    @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<CategoryResponse>> getCategory(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.success(categoryService.getCategoryById(id)));
+    @PreAuthorize("@categorySecurity.canView(#uid)")
+    @GetMapping("/{uid}")
+    public ResponseEntity<ApiResponse<CategoryResponse>> getCategory(@PathVariable String uid) {
+        return ResponseEntity.ok(ApiResponse.success(categoryService.getCategoryByUid(uid)));
     }
 
     /**
      * Updates a category.
      *
-     * @param id      the category id
+     * @param uid     the category's public UID
      * @param request the new details
      * @return {@code 200 OK} with the updated category
      */
-    @PreAuthorize("@categorySecurity.canManage(#id)")
-    @PutMapping("/{id}")
+    @PreAuthorize("@categorySecurity.canManage(#uid)")
+    @PutMapping("/{uid}")
     public ResponseEntity<ApiResponse<CategoryResponse>> updateCategory(
-            @PathVariable Long id, @Valid @RequestBody CategoryUpdateRequest request) {
-        return ResponseEntity.ok(ApiResponse.success(categoryService.updateCategory(id, request)));
+            @PathVariable String uid, @Valid @RequestBody CategoryUpdateRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(categoryService.updateCategory(uid, request)));
     }
 
     /**
      * Soft-deletes a category no task is filed under.
      *
-     * @param id the category id
+     * @param uid the category's public UID
      * @return {@code 200 OK} with a confirmation message
      */
-    @PreAuthorize("@categorySecurity.canManage(#id)")
-    @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Void>> deleteCategory(@PathVariable Long id) {
-        categoryService.deleteCategory(id);
+    @PreAuthorize("@categorySecurity.canManage(#uid)")
+    @DeleteMapping("/{uid}")
+    public ResponseEntity<ApiResponse<Void>> deleteCategory(@PathVariable String uid) {
+        categoryService.deleteCategory(uid);
         return ResponseEntity.ok(ApiResponse.success("Category deleted", null));
     }
 }

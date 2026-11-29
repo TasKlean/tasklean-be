@@ -61,7 +61,9 @@ public class TaskUpdateRequest {
     @Size(max = FieldLimits.UID)
     private String defaultAssigneeUid;
 
-    private Long categoryId;
+    /** The uid of the category it is filed under. Omitted, the task is unclassified. */
+    @Size(max = FieldLimits.UID)
+    private String categoryUid;
 
     /**
      * The labels on the task, as a member types them. A name the household does not have yet
