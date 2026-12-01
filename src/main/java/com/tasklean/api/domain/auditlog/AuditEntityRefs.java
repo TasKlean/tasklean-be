@@ -1,5 +1,6 @@
 package com.tasklean.api.domain.auditlog;
 
+import com.tasklean.api.domain.auditlog.dto.AuditEntityRef;
 import com.tasklean.api.domain.category.Category;
 import com.tasklean.api.domain.category.CategoryRepository;
 import com.tasklean.api.domain.group.Group;
@@ -25,9 +26,10 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Turns the internal {@code entity_id} an audit entry stores into the identifier the API may hand
- * out. Resolved for a whole page at once - one query per entity type present, never one per row -
- * because an audit feed mixes types and the ids are the only reference the trail keeps.
+ * Turns the internal {@code entity_id} an audit entry stores into what the API may hand out: the
+ * identifier the entity is addressed by, and its name. Resolved for a whole page at once - one
+ * query per entity type present, never one per row - because an audit feed mixes types and the ids
+ * are the only reference the trail keeps.
  */
 @Component
 @RequiredArgsConstructor
@@ -41,19 +43,19 @@ class AuditEntityRefs {
     private final TagRepository tagRepository;
 
     /**
-     * Resolves the external reference for every entry in a page.
+     * Resolves the reference and the name of every entry's target in a page.
      *
      * @param entries the audit entries about to be mapped
-     * @return the reference per {@code (entityType, entityId)}; an entry whose target no longer
+     * @return what to publish per {@code (entityType, entityId)}; an entry whose target no longer
      *         exists is absent, which the response renders as no reference rather than failing
      */
-    public Map<EntityKey, String> resolve(List<AuditLog> entries) {
+    public Map<EntityKey, AuditEntityRef> resolve(List<AuditLog> entries) {
         Map<String, Set<Long>> idsByType = entries.stream().collect(Collectors.groupingBy(
                 AuditLog::getEntityType, Collectors.mapping(AuditLog::getEntityId, Collectors.toSet())));
 
-        Map<EntityKey, String> refs = new HashMap<>();
-        idsByType.forEach((type, ids) -> uidsFor(type, ids)
-                .forEach((id, uid) -> refs.put(new EntityKey(type, id), uid)));
+        Map<EntityKey, AuditEntityRef> refs = new HashMap<>();
+        idsByType.forEach((type, ids) -> refsFor(type, ids)
+                .forEach((id, ref) -> refs.put(new EntityKey(type, id), ref)));
         return refs;
     }
 
@@ -83,28 +85,39 @@ class AuditEntityRefs {
         };
     }
 
-    private Map<Long, String> uidsFor(String entityType, Set<Long> ids) {
+    private Map<Long, AuditEntityRef> refsFor(String entityType, Set<Long> ids) {
         return switch (entityType) {
             case AuditEntityType.TASK ->
-                    index(taskRepository.findAllById(ids), Task::getIdTask, Task::getUid);
+                    named(taskRepository.findAllById(ids), Task::getIdTask, Task::getUid, Task::getName);
             case AuditEntityType.GROUP ->
-                    index(groupRepository.findAllById(ids), Group::getIdGroup, Group::getUid);
-            case AuditEntityType.GROUP_MEMBER ->
-                    index(groupMemberRepository.findAllById(ids), GroupMember::getIdGroupMember, GroupMember::getUid);
-            case AuditEntityType.USER ->
-                    index(userRepository.findAllById(ids), User::getIdUser, User::getUid);
+                    named(groupRepository.findAllById(ids), Group::getIdGroup, Group::getUid, Group::getName);
             case AuditEntityType.CATEGORY ->
-                    index(categoryRepository.findAllById(ids), Category::getIdCategory, Category::getUid);
+                    named(categoryRepository.findAllById(ids), Category::getIdCategory, Category::getUid,
+                            Category::getName);
             case AuditEntityType.TAG ->
-                    index(tagRepository.findAllById(ids), Tag::getIdTag, Tag::getUid);
+                    named(tagRepository.findAllById(ids), Tag::getIdTag, Tag::getUid, Tag::getName);
+            case AuditEntityType.GROUP_MEMBER ->
+                    unnamed(groupMemberRepository.findAllById(ids), GroupMember::getIdGroupMember,
+                            GroupMember::getUid);
+            case AuditEntityType.USER ->
+                    unnamed(userRepository.findAllById(ids), User::getIdUser, User::getUid);
             // Looked up by the id the trail stored, so an entry written before a type had a uid
             // still resolves to the one it was given. An unknown type references nothing.
             default -> Map.of();
         };
     }
 
-    private <T> Map<Long, String> index(Collection<T> rows, Function<T, Long> id, Function<T, String> uid) {
-        return rows.stream().collect(Collectors.toMap(id, uid));
+    // A person is left unnamed on purpose: these entries say "Member removed from group" rather
+    // than naming anybody, and the name a reader may see comes from the roster instead.
+    private <T> Map<Long, AuditEntityRef> unnamed(Collection<T> rows, Function<T, Long> id,
+                                                  Function<T, String> uid) {
+        return named(rows, id, uid, row -> null);
+    }
+
+    private <T> Map<Long, AuditEntityRef> named(Collection<T> rows, Function<T, Long> id,
+                                                Function<T, String> uid, Function<T, String> name) {
+        return rows.stream().collect(Collectors.toMap(id,
+                row -> new AuditEntityRef(uid.apply(row), name.apply(row))));
     }
 
     /** Identifies one audited entity: the trail is polymorphic, so the type is part of the key. */

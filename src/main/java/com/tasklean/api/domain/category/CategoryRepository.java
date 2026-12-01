@@ -41,6 +41,26 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
     List<Category> findByGroupIdGroupAndIsActiveTrueOrderByName(Long groupId);
 
     /**
+     * A household's deleted categories, ordered by name.
+     *
+     * @param groupId the group id
+     * @return the categories
+     */
+    @EntityGraph(attributePaths = "group")
+    List<Category> findByGroupIdGroupAndIsActiveFalseOrderByName(Long groupId);
+
+    /**
+     * Every category a household has ever had, deleted or not, ordered by name.
+     *
+     * @param groupId the group id
+     * @return the categories
+     */
+    // Three typed finders rather than one taking the flag: a derived query cannot express "either
+    // value" without a parameter the database would have to compare the column against itself.
+    @EntityGraph(attributePaths = "group")
+    List<Category> findByGroupIdGroupOrderByName(Long groupId);
+
+    /**
      * One category of a household by name, matched case-insensitively and <strong>including a
      * deleted one</strong>. Both halves matter: the unique index ignores case, so a differently
      * cased name is the same name, and it covers deleted rows, so a name that looks free is not —

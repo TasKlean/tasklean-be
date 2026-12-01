@@ -25,6 +25,8 @@ import com.tasklean.api.domain.task.dto.TaskBoardFilterRequest;
 import com.tasklean.api.domain.task.dto.TaskBoardPage;
 import com.tasklean.api.domain.task.dto.TaskResponse;
 import com.tasklean.api.domain.task.dto.TaskCreateRequest;
+import com.tasklean.api.domain.task.dto.TaskNameQueryRequest;
+import com.tasklean.api.domain.task.dto.TaskNameResponse;
 import com.tasklean.api.domain.task.dto.TaskUpdateRequest;
 import com.tasklean.api.domain.upload.UploadService;
 import com.tasklean.api.domain.user.User;
@@ -37,6 +39,7 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
@@ -247,6 +250,63 @@ class TaskServiceTest {
         householdExists();
 
         assertThat(board(task()).getItems().getFirst().getOverdue()).isFalse();
+    }
+
+    // --- the chore-name list behind the activity trail's picker ---
+
+    @Test
+    void getTaskNames_matching_namesLiveAndDeletedChoresAlike() {
+        householdExists();
+        when(taskRepository.searchNames(eq(GROUP_ID), eq("dis"), any())).thenReturn(List.of(
+                task(),
+                Task.builder().idTask(2L).uid("tsk-2").name("Dishwasher").isActive(false).build()));
+
+        List<TaskNameResponse> names = taskService.getTaskNames("grp-1", nameQuery("dis"));
+
+        // A deleted chore still has a trail pointing at it, so the picker that filters that trail
+        // has to be able to name it - which the board deliberately cannot.
+        assertThat(names).extracting(TaskNameResponse::getName)
+                .containsExactly("Clean", "Dishwasher");
+        assertThat(names).extracting(TaskNameResponse::getIsActive)
+                .containsExactly(true, false);
+    }
+
+    @Test
+    void getTaskNames_always_capsWhatOneCallAnswersWith() {
+        householdExists();
+
+        taskService.getTaskNames("grp-1", nameQuery("a"));
+
+        // Capped rather than paged: a picker is typed into, so narrowing the search is what
+        // reaches a name the cap left out.
+        verify(taskRepository).searchNames(GROUP_ID, "a",
+                Limit.of(TaskNameQueryRequest.MAX_RESULTS));
+    }
+
+    @Test
+    void getTaskNames_noSearch_asksForTheWholeList() {
+        householdExists();
+
+        taskService.getTaskNames("grp-1", nameQuery(null));
+
+        // An absent search becomes an empty string, which the LIKE treats as "everything" - one
+        // query for both cases rather than a branch, as the tag list does.
+        verify(taskRepository).searchNames(eq(GROUP_ID), eq(""), any());
+    }
+
+    @Test
+    void getTaskNames_deletedHousehold_isNotFound() {
+        when(groupRepository.findByUidAndIsActiveTrue("grp-1")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.getTaskNames("grp-1", nameQuery(null)))
+                .isInstanceOf(ResourceNotFoundException.class);
+        verify(taskRepository, never()).searchNames(any(), any(), any());
+    }
+
+    private TaskNameQueryRequest nameQuery(String q) {
+        TaskNameQueryRequest query = new TaskNameQueryRequest();
+        query.setQ(q);
+        return query;
     }
 
     @Test

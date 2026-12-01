@@ -16,6 +16,7 @@ public class TagResponse {
     private String name;
     private String color;
     private String groupUid;
+    private Boolean isActive;
     private LocalDateTime dateCreated;
     private LocalDateTime dateUpdated;
 
@@ -25,6 +26,7 @@ public class TagResponse {
                 .name(tag.getName())
                 .color(tag.getColor())
                 .groupUid(tag.getGroup().getUid())
+                .isActive(tag.getIsActive())
                 .dateCreated(tag.getDateCreated())
                 .dateUpdated(tag.getDateUpdated())
                 .build();

@@ -25,10 +25,13 @@ import com.tasklean.api.domain.task.dto.AssignTaskRequest;
 import com.tasklean.api.domain.task.dto.TaskBoardFilterRequest;
 import com.tasklean.api.domain.task.dto.TaskBoardPage;
 import com.tasklean.api.domain.task.dto.TaskCreateRequest;
+import com.tasklean.api.domain.task.dto.TaskNameQueryRequest;
+import com.tasklean.api.domain.task.dto.TaskNameResponse;
 import com.tasklean.api.domain.task.dto.TaskResponse;
 import com.tasklean.api.domain.task.dto.TaskUpdateRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -77,8 +80,7 @@ public class TaskService {
      * @throws InvalidRequestException   if the filters contradict each other
      */
     public TaskBoardPage getBoard(String groupUid, TaskBoardFilterRequest query) {
-        Group group = groupRepository.findByUidAndIsActiveTrue(groupUid)
-                .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.GROUP_NOT_FOUND));
+        Group group = activeGroup(groupUid);
         Page<Task> page = taskRepository.findAll(
                 taskBoardFilter.narrow(group.getIdGroup(), query), taskBoardFilter.pageFor(query));
 
@@ -94,6 +96,26 @@ public class TaskService {
                 .totalPages(page.getTotalPages())
                 .totalTasks(page.getTotalElements())
                 .build();
+    }
+
+    /**
+     * Lists a household's chores by name - the live ones and the deleted ones alike, narrowed by a
+     * search and capped. It feeds the picker that filters the household's activity trail, where a
+     * chore that has since been deleted still has entries pointing at it.
+     *
+     * @param groupUid the household's public UID
+     * @param query    the text to match, if any
+     * @return the matching chores by name, at most {@link TaskNameQueryRequest#MAX_RESULTS} of them
+     * @throws ResourceNotFoundException if no active group has that UID
+     */
+    // Not the board, and deliberately: a board is live chores with everything a card renders,
+    // while this is a name list that has to reach what was deleted.
+    public List<TaskNameResponse> getTaskNames(String groupUid, TaskNameQueryRequest query) {
+        String search = query.getQ() == null ? "" : query.getQ().trim();
+        return taskRepository.searchNames(activeGroup(groupUid).getIdGroup(), search,
+                        Limit.of(TaskNameQueryRequest.MAX_RESULTS)).stream()
+                .map(TaskNameResponse::from)
+                .toList();
     }
 
     /**
@@ -123,8 +145,7 @@ public class TaskService {
      */
     @Transactional
     public TaskResponse createTask(TaskCreateRequest request, Long callerUserId) {
-        Group group = groupRepository.findByUidAndIsActiveTrue(request.getGroupUid())
-                .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.GROUP_NOT_FOUND));
+        Group group = activeGroup(request.getGroupUid());
         // Authorship comes from the token: the request has no say in who it is attributed to.
         GroupMember author = groupMemberRepository
                 .findByUserIdUserAndGroupIdGroup(callerUserId, group.getIdGroup())
@@ -469,6 +490,11 @@ public class TaskService {
 
     private GroupMember assigneeIn(Group group, String memberUid) {
         return memberIn(group, memberUid, ErrorMessages.ASSIGNED_MEMBER_NOT_FOUND);
+    }
+
+    private Group activeGroup(String groupUid) {
+        return groupRepository.findByUidAndIsActiveTrue(groupUid)
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.GROUP_NOT_FOUND));
     }
 
     // Its own message rather than the assignee's: a form sends both pickers, so one shared

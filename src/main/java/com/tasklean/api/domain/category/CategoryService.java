@@ -2,6 +2,7 @@ package com.tasklean.api.domain.category;
 
 import com.tasklean.api.common.ErrorMessages;
 import com.tasklean.api.common.LabelNames;
+import com.tasklean.api.common.RecordStatus;
 import com.tasklean.api.common.exception.BusinessRuleException;
 import com.tasklean.api.common.exception.DuplicateResourceException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
@@ -55,12 +56,14 @@ public class CategoryService {
      * Returns a household's categories, ordered by name.
      *
      * @param groupUid the household's public UID
-     * @return its active categories
+     * @param status   which categories to return, or {@code null} for the live ones
+     * @return the matching categories
      * @throws ResourceNotFoundException if no active group has that UID
      */
-    public List<CategoryResponse> getCategoriesByGroup(String groupUid) {
-        return categoryRepository.findByGroupIdGroupAndIsActiveTrueOrderByName(group(groupUid).getIdGroup())
-                .stream()
+    public List<CategoryResponse> getCategoriesByGroup(String groupUid, RecordStatus status) {
+        // The group on the active-only finder, whichever categories are asked for: a deleted
+        // household's filing system is not readable through a status nobody checked for it.
+        return categoriesOf(group(groupUid).getIdGroup(), status).stream()
                 .map(CategoryResponse::from)
                 .toList();
     }
@@ -161,6 +164,14 @@ public class CategoryService {
     private Category live(String uid) {
         return categoryRepository.findByUidAndIsActiveTrue(uid)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.CATEGORY_NOT_FOUND));
+    }
+
+    private List<Category> categoriesOf(Long groupId, RecordStatus status) {
+        return switch (RecordStatus.orActive(status)) {
+            case DELETED -> categoryRepository.findByGroupIdGroupAndIsActiveFalseOrderByName(groupId);
+            case ALL -> categoryRepository.findByGroupIdGroupOrderByName(groupId);
+            case ACTIVE -> categoryRepository.findByGroupIdGroupAndIsActiveTrueOrderByName(groupId);
+        };
     }
 
     private Group group(String groupUid) {

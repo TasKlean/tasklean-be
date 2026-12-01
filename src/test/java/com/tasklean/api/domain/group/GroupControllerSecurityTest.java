@@ -200,7 +200,7 @@ class GroupControllerSecurityTest {
     @Test
     void getCategories_plainMember_ok() throws Exception {
         callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
-        when(categoryService.getCategoriesByGroup(GROUP_UID)).thenReturn(List.of());
+        when(categoryService.getCategoriesByGroup(eq(GROUP_UID), any())).thenReturn(List.of());
 
         mockMvc.perform(get("/api/groups/{uid}/categories", GROUP_UID).with(as(UserRole.USER)))
                 .andExpect(status().isOk());
@@ -221,9 +221,20 @@ class GroupControllerSecurityTest {
     }
 
     @Test
+    void getCategories_unknownStatus_isBadRequest() throws Exception {
+        callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
+
+        // A value the enum does not hold is the caller's mistake, not a server fault - which is
+        // what binding the query as an object buys over a loose parameter.
+        mockMvc.perform(get("/api/groups/{uid}/categories", GROUP_UID).param("status", "GONE")
+                        .with(as(UserRole.USER)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void getTags_plainMember_ok() throws Exception {
         callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
-        when(tagService.searchTags(eq(GROUP_UID), any())).thenReturn(List.of());
+        when(tagService.searchTags(eq(GROUP_UID), any(), any())).thenReturn(List.of());
 
         mockMvc.perform(get("/api/groups/{uid}/tags", GROUP_UID).param("q", "qui")
                         .with(as(UserRole.USER)))
@@ -248,6 +259,24 @@ class GroupControllerSecurityTest {
     @Test
     void getTasks_nonMember_forbidden() throws Exception {
         mockMvc.perform(get("/api/groups/{uid}/tasks", GROUP_UID).with(as(UserRole.USER)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getTaskNames_plainMember_ok() throws Exception {
+        callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
+        when(taskService.getTaskNames(eq(GROUP_UID), any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/groups/{uid}/task-names", GROUP_UID).param("q", "dis")
+                        .with(as(UserRole.USER)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getTaskNames_nonMember_forbidden() throws Exception {
+        // It reaches deleted chores, so the household gate is the only thing standing between a
+        // stranger and the names of what this household has ever had to do.
+        mockMvc.perform(get("/api/groups/{uid}/task-names", GROUP_UID).with(as(UserRole.USER)))
                 .andExpect(status().isForbidden());
     }
 

@@ -17,6 +17,7 @@ public class CategoryResponse {
     private String color;
     private String icon;
     private String groupUid;
+    private Boolean isActive;
     private LocalDateTime dateCreated;
     private LocalDateTime dateUpdated;
 
@@ -27,6 +28,7 @@ public class CategoryResponse {
                 .color(category.getColor())
                 .icon(category.getIcon())
                 .groupUid(category.getGroup().getUid())
+                .isActive(category.getIsActive())
                 .dateCreated(category.getDateCreated())
                 .dateUpdated(category.getDateUpdated())
                 .build();

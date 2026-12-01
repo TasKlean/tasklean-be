@@ -1,5 +1,6 @@
 package com.tasklean.api.domain.category;
 
+import com.tasklean.api.common.RecordStatus;
 import com.tasklean.api.common.exception.BusinessRuleException;
 import com.tasklean.api.common.exception.DuplicateResourceException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
@@ -101,7 +102,7 @@ class CategoryServiceTest {
     void getCategoriesByGroup_deletedHousehold_isNotFound() {
         when(groupRepository.findByUidAndIsActiveTrue("grp-1")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> categoryService.getCategoriesByGroup("grp-1"))
+        assertThatThrownBy(() -> categoryService.getCategoriesByGroup("grp-1", RecordStatus.ALL))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -111,8 +112,41 @@ class CategoryServiceTest {
         when(categoryRepository.findByGroupIdGroupAndIsActiveTrueOrderByName(GROUP_ID))
                 .thenReturn(List.of(category(1L, "Bathroom"), category(2L, "Kitchen")));
 
-        assertThat(categoryService.getCategoriesByGroup("grp-1"))
+        assertThat(categoryService.getCategoriesByGroup("grp-1", RecordStatus.ACTIVE))
                 .extracting("name").containsExactly("Bathroom", "Kitchen");
+    }
+
+    @Test
+    void getCategoriesByGroup_noStatusAsked_readsTheLiveOnes() {
+        groupExists();
+        when(categoryRepository.findByGroupIdGroupAndIsActiveTrueOrderByName(GROUP_ID))
+                .thenReturn(List.of(category(1L, "Bathroom")));
+
+        // "status=" with nothing after it binds the enum to null, which the request's own default
+        // never sees - so the live list has to be the fallback here too.
+        assertThat(categoryService.getCategoriesByGroup("grp-1", null)).hasSize(1);
+    }
+
+    @Test
+    void getCategoriesByGroup_deletedAsked_readsTheDeletedOnes() {
+        groupExists();
+        when(categoryRepository.findByGroupIdGroupAndIsActiveFalseOrderByName(GROUP_ID))
+                .thenReturn(List.of(category(3L, "Garage")));
+
+        assertThat(categoryService.getCategoriesByGroup("grp-1", RecordStatus.DELETED))
+                .extracting("name").containsExactly("Garage");
+        verify(categoryRepository, never()).findByGroupIdGroupAndIsActiveTrueOrderByName(any());
+    }
+
+    @Test
+    void getCategoriesByGroup_allAsked_readsEveryRow() {
+        groupExists();
+        when(categoryRepository.findByGroupIdGroupOrderByName(GROUP_ID))
+                .thenReturn(List.of(category(1L, "Bathroom"), category(3L, "Garage")));
+
+        // What the activity trail's picker reads: a deleted category still has a history, so it
+        // has to be namable alongside the live ones.
+        assertThat(categoryService.getCategoriesByGroup("grp-1", RecordStatus.ALL)).hasSize(2);
     }
 
     @Test

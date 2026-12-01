@@ -2178,7 +2178,7 @@
     },
     "/api/groups/{uid}/categories" : {
       "get" : {
-        "description" : "Lists a household's categories, ordered by name.",
+        "description" : "Lists a household's categories, ordered by name. By default the live ones; <code>status</code>\n also reaches the deleted ones, since a category is deactivated rather than removed and its\n name is what labels an audit entry about it.",
         "operationId" : "getCategories",
         "parameters" : [ {
           "description" : "the group's public UID",
@@ -2187,6 +2187,15 @@
           "required" : true,
           "schema" : {
             "type" : "string"
+          }
+        }, {
+          "description" : "Which categories to return. Omitted, the household's live ones - <code>ALL</code> also returns\n the deleted ones, which is how a client names a category on an audit entry after it is gone.",
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "DELETED", "ALL" ]
           }
         } ],
         "responses" : {
@@ -2339,6 +2348,15 @@
             "maxLength" : 100,
             "minLength" : 0
           }
+        }, {
+          "description" : "Which tags to return. Omitted, the household's live ones - <code>ALL</code> also returns the\n deleted ones, which is how a client names a tag on an audit entry after it is gone.",
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "DELETED", "ALL" ]
+          }
         } ],
         "responses" : {
           "200" : {
@@ -2368,6 +2386,60 @@
           }
         },
         "summary" : "Lists a household's tags, ordered by name and optionally narrowed by a search - this is\n what the frontend suggests from as a member types a label.",
+        "tags" : [ "Groups" ]
+      }
+    },
+    "/api/groups/{uid}/task-names" : {
+      "get" : {
+        "description" : "Lists a household's chores by name, deleted ones included - the picker that filters the\n household's activity trail, where a chore that is gone still has entries pointing at it.",
+        "operationId" : "getTaskNames",
+        "parameters" : [ {
+          "description" : "the group's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Matched case-insensitively anywhere in a chore's name. Omitted, the first names come back.",
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListTaskNameResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the matching chores by name"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Lists a household's chores by name, deleted ones included - the picker that filters the\n household's activity trail, where a chore that is gone still has entries pointing at it.",
         "tags" : [ "Groups" ]
       }
     },
@@ -4449,6 +4521,27 @@
           }
         }
       },
+      "ApiResponseListTaskNameResponse" : {
+        "type" : "object",
+        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TaskNameResponse"
+            }
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "ApiResponseListUserResponse" : {
         "type" : "object",
         "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
@@ -4842,8 +4935,11 @@
       },
       "AuditEntityResponse" : {
         "type" : "object",
-        "description" : "What an audit entry is about: the entity's type, and the identifier the API addresses it by.",
+        "description" : "What an audit entry is about: the entity's type, the identifier the API addresses it by, and its\n name where the entry's own message already carries it.",
         "properties" : {
+          "name" : {
+            "type" : "string"
+          },
           "ref" : {
             "type" : "string"
           },
@@ -5002,6 +5098,9 @@
           },
           "icon" : {
             "type" : "string"
+          },
+          "isActive" : {
+            "type" : "boolean"
           },
           "name" : {
             "type" : "string"
@@ -5789,6 +5888,9 @@
           "groupUid" : {
             "type" : "string"
           },
+          "isActive" : {
+            "type" : "boolean"
+          },
           "name" : {
             "type" : "string"
           },
@@ -6003,6 +6105,20 @@
             "type" : "integer",
             "format" : "int64",
             "description" : "How many instances this task has recorded in total, pages included."
+          }
+        }
+      },
+      "TaskNameResponse" : {
+        "type" : "object",
+        "properties" : {
+          "isActive" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "uid" : {
+            "type" : "string"
           }
         }
       },

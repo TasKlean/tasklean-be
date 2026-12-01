@@ -5,6 +5,7 @@ import com.tasklean.api.domain.groupmember.GroupMemberRepository;
 import com.tasklean.api.domain.tag.TagRepository;
 import com.tasklean.api.domain.task.TaskRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 
 import java.lang.reflect.Method;
@@ -55,10 +56,30 @@ class LazyFetchContractTest {
                 .contains("group");
         assertThat(pathsOf(CategoryRepository.class,
                 "findByGroupIdGroupAndIsActiveTrueOrderByName", Long.class)).contains("group");
+        // Every status a list can be asked for feeds the same response, so each one pays the join.
+        assertThat(pathsOf(CategoryRepository.class,
+                "findByGroupIdGroupAndIsActiveFalseOrderByName", Long.class)).contains("group");
+        assertThat(pathsOf(CategoryRepository.class,
+                "findByGroupIdGroupOrderByName", Long.class)).contains("group");
         assertThat(pathsOf(TagRepository.class, "findByUidAndIsActiveTrue", String.class))
                 .contains("group");
         assertThat(pathsOf(TagRepository.class, "searchActive", Long.class, String.class))
                 .contains("group");
+        assertThat(pathsOf(TagRepository.class, "searchDeleted", Long.class, String.class))
+                .contains("group");
+        assertThat(pathsOf(TagRepository.class, "searchAll", Long.class, String.class))
+                .contains("group");
+    }
+
+    @Test
+    void choreNameFinder_staysLean() throws Exception {
+        // TaskNameResponse names nothing but the chore itself, so there is no association to
+        // fetch - and nothing may be added to it that would need one, the picker being a read
+        // outside any transaction.
+        Method method = TaskRepository.class.getMethod("searchNames", Long.class, String.class,
+                Limit.class);
+
+        assertThat(method.getAnnotation(EntityGraph.class)).isNull();
     }
 
     @Test

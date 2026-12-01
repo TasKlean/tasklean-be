@@ -144,4 +144,27 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
             """)
     List<String> findUidsWithRoundPast(LocalDateTime cutoff, Collection<TaskStatus> open,
                                        Collection<RecurrenceType> rolling, Limit limit);
+
+    /**
+     * A household's chores whose name contains the given text, deleted ones included, ordered by
+     * name and capped. The search is passed as an empty string rather than omitted when a caller
+     * asks for no narrowing, since {@code like '%%'} matches every row.
+     *
+     * <p>Deliberately not filtered on {@code is_active}: this feeds the picker that filters the
+     * household's activity trail, where a chore that has since been deleted still has a history.
+     * Graph-free, since the response names nothing but the chore itself.
+     *
+     * @param groupId the group id
+     * @param q       the text to match anywhere in the name, or an empty string for all of them
+     * @param limit   how many to return
+     * @return the matching chores, by name
+     */
+    @Query("""
+            select t
+            from Task t
+            where t.group.idGroup = :groupId
+              and lower(t.name) like lower(concat('%', :q, '%'))
+            order by t.name, t.idTask
+            """)
+    List<Task> searchNames(Long groupId, String q, Limit limit);
 }

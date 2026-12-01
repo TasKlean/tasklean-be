@@ -5,6 +5,7 @@ import com.tasklean.api.common.KeysetCursor;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.auditlog.dto.AuditLogPage;
 import com.tasklean.api.domain.auditlog.dto.AuditLogQueryRequest;
+import com.tasklean.api.domain.auditlog.dto.AuditEntityRef;
 import com.tasklean.api.domain.auditlog.dto.AuditLogResponse;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.group.GroupRepository;
@@ -227,7 +228,8 @@ class AuditLogServiceTest {
         groupExists();
         whenFeedHolds(List.of(entry));
         when(auditEntityRefs.resolve(List.of(entry)))
-                .thenReturn(Map.of(new AuditEntityRefs.EntityKey(AuditEntityType.TASK, 42L), "tsk-9"));
+                .thenReturn(Map.of(new AuditEntityRefs.EntityKey(AuditEntityType.TASK, 42L),
+                        new AuditEntityRef("tsk-9", "Dishes")));
 
         AuditLogResponse response = auditLogService.getGroupLogs(GROUP_UID, caller(), query(20))
                 .getItems().getFirst();
@@ -236,6 +238,9 @@ class AuditLogServiceTest {
         assertThat(response.getUid()).isEqualTo("aud-1");
         assertThat(response.getEntity().getType()).isEqualTo(AuditEntityType.TASK);
         assertThat(response.getEntity().getRef()).isEqualTo("tsk-9");
+        // The name comes off the row the ref was resolved from, so a client labels the entry
+        // without a lookup of its own - and can label one whose target has since been deleted.
+        assertThat(response.getEntity().getName()).isEqualTo("Dishes");
         assertThat(response.getActor().getUid()).isEqualTo("usr-1");
         assertThat(response.getActor().getName()).isEqualTo("Alice");
     }
@@ -255,6 +260,9 @@ class AuditLogServiceTest {
         assertThat(response.getActor()).isNull();
         // Its target resolved to nothing, which must render as no reference rather than fail.
         assertThat(response.getEntity().getRef()).isNull();
+        // A target that is gone leaves both halves unset while the type still stands.
+        assertThat(response.getEntity().getName()).isNull();
+        assertThat(response.getEntity().getType()).isEqualTo(AuditEntityType.USER);
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.tasklean.api.common.ErrorMessages;
 import com.tasklean.api.common.KeysetCursor;
 import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
+import com.tasklean.api.domain.auditlog.dto.AuditEntityRef;
 import com.tasklean.api.domain.auditlog.dto.AuditLogPage;
 import com.tasklean.api.domain.auditlog.dto.AuditLogQueryRequest;
 import com.tasklean.api.domain.auditlog.dto.AuditLogResponse;
@@ -200,10 +201,11 @@ public class AuditLogService {
     // One ref lookup for the whole page, then a plain mapping - a per-row resolve would be a query
     // per entry, and an audit feed is read far more often than it is written.
     private List<AuditLogResponse> toResponses(List<AuditLog> entries, Long ipVisibleTo) {
-        Map<AuditEntityRefs.EntityKey, String> refs = auditEntityRefs.resolve(entries);
+        Map<AuditEntityRefs.EntityKey, AuditEntityRef> refs = auditEntityRefs.resolve(entries);
         return entries.stream()
                 .map(entry -> {
-                    String ref = refs.get(new AuditEntityRefs.EntityKey(entry.getEntityType(), entry.getEntityId()));
+                    AuditEntityRef ref = refs.get(
+                            new AuditEntityRefs.EntityKey(entry.getEntityType(), entry.getEntityId()));
                     return showsIpTo(entry, ipVisibleTo)
                             ? AuditLogResponse.withIpAddress(entry, ref) : AuditLogResponse.from(entry, ref);
                 })

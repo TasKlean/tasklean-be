@@ -1,5 +1,6 @@
 package com.tasklean.api.domain.tag;
 
+import com.tasklean.api.common.RecordStatus;
 import com.tasklean.api.common.exception.DuplicateResourceException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.auditlog.AuditAction;
@@ -112,7 +113,7 @@ class TagServiceTest {
 
         // An absent search becomes an empty string, which the LIKE treats as "everything" - so
         // there is one query for both cases rather than a branch.
-        assertThat(tagService.searchTags("grp-1", null)).hasSize(1);
+        assertThat(tagService.searchTags("grp-1", null, RecordStatus.ACTIVE)).hasSize(1);
     }
 
     @Test
@@ -120,15 +121,44 @@ class TagServiceTest {
         groupExists();
         when(tagRepository.searchActive(GROUP_ID, "quick")).thenReturn(List.of(tag(1L, "quick")));
 
-        assertThat(tagService.searchTags("grp-1", "  quick ")).hasSize(1);
+        assertThat(tagService.searchTags("grp-1", "  quick ", RecordStatus.ACTIVE)).hasSize(1);
     }
 
     @Test
     void searchTags_deletedHousehold_isNotFound() {
         when(groupRepository.findByUidAndIsActiveTrue("grp-1")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> tagService.searchTags("grp-1", null))
+        assertThatThrownBy(() -> tagService.searchTags("grp-1", null, RecordStatus.ALL))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void searchTags_noStatusAsked_readsTheLiveOnes() {
+        groupExists();
+        when(tagRepository.searchActive(GROUP_ID, "")).thenReturn(List.of(tag(1L, "quick")));
+
+        // "status=" with nothing after it binds the enum to null, which the request's own default
+        // never sees - so the live list has to be the fallback here too.
+        assertThat(tagService.searchTags("grp-1", null, null)).hasSize(1);
+    }
+
+    @Test
+    void searchTags_deletedAsked_readsTheDeletedOnes() {
+        groupExists();
+        when(tagRepository.searchDeleted(GROUP_ID, "qui")).thenReturn(List.of(tag(2L, "quick")));
+
+        assertThat(tagService.searchTags("grp-1", "qui", RecordStatus.DELETED)).hasSize(1);
+        verify(tagRepository, never()).searchActive(any(), any());
+    }
+
+    @Test
+    void searchTags_allAsked_readsEveryRow() {
+        groupExists();
+        when(tagRepository.searchAll(GROUP_ID, "")).thenReturn(List.of(tag(1L, "quick"), tag(2L, "slow")));
+
+        // What the activity trail's picker reads: a deleted tag still has a history, so it has to
+        // be namable alongside the live ones.
+        assertThat(tagService.searchTags("grp-1", null, RecordStatus.ALL)).hasSize(2);
     }
 
     @Test

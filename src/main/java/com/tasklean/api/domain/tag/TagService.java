@@ -2,6 +2,7 @@ package com.tasklean.api.domain.tag;
 
 import com.tasklean.api.common.ErrorMessages;
 import com.tasklean.api.common.LabelNames;
+import com.tasklean.api.common.RecordStatus;
 import com.tasklean.api.common.exception.DuplicateResourceException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.auditlog.AuditAction;
@@ -61,12 +62,15 @@ public class TagService {
      *
      * @param groupUid the household's public UID
      * @param q        the text to match anywhere in the name, or null for the whole list
+     * @param status   which tags to return, or {@code null} for the live ones
      * @return the matching tags
      * @throws ResourceNotFoundException if no active group has that UID
      */
-    public List<TagResponse> searchTags(String groupUid, String q) {
+    public List<TagResponse> searchTags(String groupUid, String q, RecordStatus status) {
         String search = q == null ? "" : q.trim();
-        return tagRepository.searchActive(group(groupUid).getIdGroup(), search).stream()
+        // The group on the active-only finder, whichever tags are asked for: a deleted household's
+        // labels are not readable through a status nobody checked for it.
+        return tagsMatching(group(groupUid).getIdGroup(), search, status).stream()
                 .map(TagResponse::from)
                 .toList();
     }
@@ -159,6 +163,14 @@ public class TagService {
     private Tag live(String uid) {
         return tagRepository.findByUidAndIsActiveTrue(uid)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TAG_NOT_FOUND));
+    }
+
+    private List<Tag> tagsMatching(Long groupId, String q, RecordStatus status) {
+        return switch (RecordStatus.orActive(status)) {
+            case DELETED -> tagRepository.searchDeleted(groupId, q);
+            case ALL -> tagRepository.searchAll(groupId, q);
+            case ACTIVE -> tagRepository.searchActive(groupId, q);
+        };
     }
 
     private Group group(String groupUid) {

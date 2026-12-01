@@ -51,6 +51,43 @@ public interface TagRepository extends JpaRepository<Tag, Long> {
     List<Tag> searchActive(Long groupId, String q);
 
     /**
+     * A household's deleted tags whose name contains the given text, ordered by name.
+     *
+     * @param groupId the group id
+     * @param q       the text to match anywhere in the name, or an empty string for all of them
+     * @return the matching tags
+     */
+    @Query("""
+            select t
+            from Tag t
+            where t.group.idGroup = :groupId and t.isActive = false
+              and lower(t.name) like lower(concat('%', :q, '%'))
+            order by t.name
+            """)
+    @EntityGraph(attributePaths = "group")
+    List<Tag> searchDeleted(Long groupId, String q);
+
+    /**
+     * Every tag a household has ever had whose name contains the given text, deleted or not,
+     * ordered by name.
+     *
+     * @param groupId the group id
+     * @param q       the text to match anywhere in the name, or an empty string for all of them
+     * @return the matching tags
+     */
+    // Three statements rather than one guarding on a status parameter: the flag is a column test
+    // either way, and a query that compares it against itself cannot use an index.
+    @Query("""
+            select t
+            from Tag t
+            where t.group.idGroup = :groupId
+              and lower(t.name) like lower(concat('%', :q, '%'))
+            order by t.name
+            """)
+    @EntityGraph(attributePaths = "group")
+    List<Tag> searchAll(Long groupId, String q);
+
+    /**
      * One tag of a household by name, matched case-insensitively and <strong>including a deleted
      * one</strong> — the same rule as categories, and the reason a member typing "kitchen" where
      * "Kitchen" exists lands on the tag that is already there.

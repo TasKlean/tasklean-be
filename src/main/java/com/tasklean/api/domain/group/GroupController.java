@@ -3,6 +3,7 @@ package com.tasklean.api.domain.group;
 import com.tasklean.api.auth.jwt.AuthPrincipal;
 import com.tasklean.api.common.ApiResponse;
 import com.tasklean.api.domain.category.CategoryService;
+import com.tasklean.api.domain.category.dto.CategoryQueryRequest;
 import com.tasklean.api.domain.category.dto.CategoryResponse;
 import com.tasklean.api.domain.group.dto.GroupRequest;
 import com.tasklean.api.domain.group.dto.GroupResponse;
@@ -19,6 +20,8 @@ import com.tasklean.api.domain.taskstats.dto.TaskStatsQueryRequest;
 import com.tasklean.api.domain.taskstats.dto.TaskStatsResponse;
 import com.tasklean.api.domain.task.dto.TaskBoardFilterRequest;
 import com.tasklean.api.domain.task.dto.TaskBoardPage;
+import com.tasklean.api.domain.task.dto.TaskNameQueryRequest;
+import com.tasklean.api.domain.task.dto.TaskNameResponse;
 import com.tasklean.api.domain.groupmember.dto.GroupMemberQueryRequest;
 import com.tasklean.api.domain.groupmember.dto.GroupMemberResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -177,9 +180,12 @@ public class GroupController {
     }
 
     /**
-     * Lists a household's categories, ordered by name.
+     * Lists a household's categories, ordered by name. By default the live ones; {@code status}
+     * also reaches the deleted ones, since a category is deactivated rather than removed and its
+     * name is what labels an audit entry about it.
      *
-     * @param uid the group's public UID
+     * @param uid   the group's public UID
+     * @param query which categories to return
      * @return {@code 200 OK} with the household's categories
      */
     // Member-only, platform admins included, matching the item endpoints: a household's
@@ -187,8 +193,9 @@ public class GroupController {
     @PreAuthorize("@groupSecurity.isMember(#uid)")
     @GetMapping("/{uid}/categories")
     public ResponseEntity<ApiResponse<List<CategoryResponse>>> getCategories(
-            @PathVariable String uid) {
-        return ResponseEntity.ok(ApiResponse.success(categoryService.getCategoriesByGroup(uid)));
+            @PathVariable String uid, @Valid @ParameterObject CategoryQueryRequest query) {
+        return ResponseEntity.ok(ApiResponse.success(
+                categoryService.getCategoriesByGroup(uid, query.getStatus())));
     }
 
     /**
@@ -196,14 +203,15 @@ public class GroupController {
      * what the frontend suggests from as a member types a label.
      *
      * @param uid   the group's public UID
-     * @param query the text to match, if any
+     * @param query the text to match and which tags to return
      * @return {@code 200 OK} with the matching tags
      */
     @PreAuthorize("@groupSecurity.isMember(#uid)")
     @GetMapping("/{uid}/tags")
     public ResponseEntity<ApiResponse<List<TagResponse>>> getTags(
             @PathVariable String uid, @Valid @ParameterObject TagQueryRequest query) {
-        return ResponseEntity.ok(ApiResponse.success(tagService.searchTags(uid, query.getQ())));
+        return ResponseEntity.ok(ApiResponse.success(
+                tagService.searchTags(uid, query.getQ(), query.getStatus())));
     }
 
     /**
@@ -219,6 +227,23 @@ public class GroupController {
     public ResponseEntity<ApiResponse<TaskBoardPage>> getTasks(
             @PathVariable String uid, @Valid @ParameterObject TaskBoardFilterRequest query) {
         return ResponseEntity.ok(ApiResponse.success(taskService.getBoard(uid, query)));
+    }
+
+    /**
+     * Lists a household's chores by name, deleted ones included - the picker that filters the
+     * household's activity trail, where a chore that is gone still has entries pointing at it.
+     *
+     * @param uid   the group's public UID
+     * @param query the text to match, if any
+     * @return {@code 200 OK} with the matching chores by name
+     */
+    // Its own endpoint rather than a flag on the board: the board is the household's live chores
+    // with everything a card renders, and it stays that way.
+    @PreAuthorize("@groupSecurity.isMember(#uid)")
+    @GetMapping("/{uid}/task-names")
+    public ResponseEntity<ApiResponse<List<TaskNameResponse>>> getTaskNames(
+            @PathVariable String uid, @Valid @ParameterObject TaskNameQueryRequest query) {
+        return ResponseEntity.ok(ApiResponse.success(taskService.getTaskNames(uid, query)));
     }
 
     /**
