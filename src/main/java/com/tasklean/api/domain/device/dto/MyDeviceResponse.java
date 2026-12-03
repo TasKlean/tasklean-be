@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 @Builder
 public class MyDeviceResponse {
 
-    private Long id;
+    private String uid;
     private String deviceName;
     private String deviceType;
     private String browserInfo;
@@ -27,7 +27,7 @@ public class MyDeviceResponse {
 
     public static MyDeviceResponse from(Device device, boolean activeSession, boolean currentDevice) {
         return MyDeviceResponse.builder()
-                .id(device.getIdDevice())
+                .uid(device.getUid())
                 .deviceName(device.getDeviceName())
                 .deviceType(device.getDeviceType())
                 .browserInfo(device.getBrowserInfo())

@@ -24,35 +24,27 @@ import java.util.Optional;
 public interface TaskCompletionRepository extends JpaRepository<TaskCompletion, Long> {
 
     /**
-     * One instance by id, whether or not it is still active, with the people behind it loaded.
+     * One instance by uid, whether or not it is still active, with the people behind it loaded.
      * Unfiltered so an undone instance answers 404 from the service rather than 403 from the
      * resolver, the same split every other soft-deleted row here follows.
      *
-     * @param id the instance's id
+     * @param uid the instance's uid
      * @return the instance, or empty if there is no such row
      */
     @EntityGraph(attributePaths = {"task.group", "attributedTo.user"})
-    Optional<TaskCompletion> findDetailedByIdTaskCompletion(Long id);
+    Optional<TaskCompletion> findDetailedByUid(String uid);
 
     /**
-     * One instance by id with its task loaded, for the authorization resolvers. The task is fetched
-     * rather than left a proxy because the rule needs the household behind it, and a resolver runs
-     * with no session open: from a loaded task {@code getGroup().getIdGroup()} is served by the
-     * proxy, but from a proxied one it is a second hop that has to load the row.
+     * One instance by uid with its task loaded, for the authorization resolvers. The task is
+     * fetched rather than left a proxy because the rule needs the household behind it, and a
+     * resolver runs with no session open: from a loaded task {@code getGroup().getIdGroup()} is
+     * served by the proxy, but from a proxied one it is a second hop that has to load the row.
      *
-     * @param id the instance id
+     * @param uid the instance's uid
      * @return the instance, active or not, or empty if there is no such row
      */
     @EntityGraph(attributePaths = "task")
-    Optional<TaskCompletion> findWithTaskByIdTaskCompletion(Long id);
-
-    /**
-     * One active instance by id, graph-free - for the paths that only need to check and write it.
-     *
-     * @param id the instance's id
-     * @return the instance, or empty if there is no such active row
-     */
-    Optional<TaskCompletion> findByIdTaskCompletionAndIsActiveTrue(Long id);
+    Optional<TaskCompletion> findWithTaskByUid(String uid);
 
     /**
      * The first page of one task's history, most recently recorded first.

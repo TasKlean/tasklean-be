@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * One entry in a chore's history, addressed by its own id. Recording an entry is an action on the
+ * One entry in a chore's history, addressed by its own uid. Recording an entry is an action on the
  * chore and lives on {@code /api/tasks/{uid}}; this controller owns only what is done to an entry
  * once it exists - reading it, and taking it back.
  */
@@ -28,26 +28,26 @@ public class TaskCompletionController {
     /**
      * Returns one entry from a chore's history. Any member of the household may read it.
      *
-     * @param id the entry's id
+     * @param uid the entry's uid
      * @return {@code 200 OK} with the entry
      */
-    @PreAuthorize("@taskCompletionSecurity.canView(#id)")
-    @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<TaskCompletionResponse>> getCompletion(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.success(taskCompletionService.getCompletion(id)));
+    @PreAuthorize("@taskCompletionSecurity.canView(#uid)")
+    @GetMapping("/{uid}")
+    public ResponseEntity<ApiResponse<TaskCompletionResponse>> getCompletion(@PathVariable String uid) {
+        return ResponseEntity.ok(ApiResponse.success(taskCompletionService.getCompletion(uid)));
     }
 
     /**
      * Takes an entry back, putting the chore's schedule where it was before it. Whoever the entry
      * is attributed to may, as may the household's admin; only the newest entry can be undone.
      *
-     * @param id the entry's id
+     * @param uid the entry's uid
      * @return {@code 200 OK} with the entry and the chore's restored state
      */
-    @PreAuthorize("@taskCompletionSecurity.canUndo(#id)")
-    @DeleteMapping("/{id}")
+    @PreAuthorize("@taskCompletionSecurity.canUndo(#uid)")
+    @DeleteMapping("/{uid}")
     public ResponseEntity<ApiResponse<TaskCompletionResponse>> undoCompletion(
-            @PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.success(taskCompletionService.undo(id)));
+            @PathVariable String uid) {
+        return ResponseEntity.ok(ApiResponse.success(taskCompletionService.undo(uid)));
     }
 }

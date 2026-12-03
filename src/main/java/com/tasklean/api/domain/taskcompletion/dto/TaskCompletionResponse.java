@@ -19,7 +19,7 @@ import java.time.LocalDateTime;
 @Builder
 public class TaskCompletionResponse {
 
-    private Long id;
+    private String uid;
     private LocalDateTime dueDate;
     private TaskOutcome outcome;
     private String completionPhotoUid;
@@ -28,7 +28,7 @@ public class TaskCompletionResponse {
     private LocalDateTime dateCompleted;
     private LocalDateTime dateCreated;
 
-    /** The task by its uid, never its row id - an instance is addressed by id, its task is not. */
+    /** The chore this round belongs to. */
     private String taskUid;
     private String taskName;
     private MemberSummaryResponse attributedTo;
@@ -59,7 +59,7 @@ public class TaskCompletionResponse {
 
     private static TaskCompletionResponseBuilder base(TaskCompletion completion) {
         return TaskCompletionResponse.builder()
-                .id(completion.getIdTaskCompletion())
+                .uid(completion.getUid())
                 .dueDate(completion.getDueDate())
                 .outcome(completion.getOutcome())
                 .completionPhotoUid(completion.getCompletionPhotoUid())

@@ -179,6 +179,9 @@ class TaskCompletionServiceTest {
 
         assertThat(response.getOutcome()).isEqualTo(TaskOutcome.DONE);
         assertThat(saved().getAttributedTo().getIdGroupMember()).isEqualTo(CALLER_MEMBER_ID);
+        // The uid is NOT NULL and this is one of the two paths that write a round, so a mocked
+        // repository is the only thing between a forgotten uid here and a 500 in production.
+        assertThat(saved().getUid()).isNotBlank();
     }
 
     @Test
@@ -596,12 +599,12 @@ class TaskCompletionServiceTest {
         Task task = task();
         task.setStatus(TaskStatus.COMPLETED);
         task.setNextDueDate(DUE.plusWeeks(1));
-        when(taskCompletionRepository.findDetailedByIdTaskCompletion(99L)).thenReturn(Optional.of(entry));
+        when(taskCompletionRepository.findDetailedByUid(entryUid(99L))).thenReturn(Optional.of(entry));
         locked(task);
         when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(entry));
         when(taskCompletionRepository.save(entry)).thenReturn(entry);
 
-        TaskCompletionResponse response = taskCompletionService.undo(99L);
+        TaskCompletionResponse response = taskCompletionService.undo(entryUid(99L));
 
         // The stored due date is what makes this exact rather than a guess.
         assertThat(entry.getIsActive()).isFalse();
@@ -620,12 +623,12 @@ class TaskCompletionServiceTest {
         Task task = repeating();
         task.setDefaultAssignee(member(OWNER_MEMBER_ID));
         task.setAssignedTo(member(CALLER_MEMBER_ID));
-        when(taskCompletionRepository.findDetailedByIdTaskCompletion(99L)).thenReturn(Optional.of(entry));
+        when(taskCompletionRepository.findDetailedByUid(entryUid(99L))).thenReturn(Optional.of(entry));
         locked(task);
         when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(entry));
         when(taskCompletionRepository.save(entry)).thenReturn(entry);
 
-        taskCompletionService.undo(99L);
+        taskCompletionService.undo(entryUid(99L));
 
         // Undo restores the schedule, not the assignment: the record cannot tell a round somebody
         // was given from one they picked up, so the chore goes back to whose it is.
@@ -638,12 +641,12 @@ class TaskCompletionServiceTest {
         Task task = repeating();
         task.setDefaultAssignee(member(OWNER_MEMBER_ID));
         task.setAssignedTo(member(CALLER_MEMBER_ID));
-        when(taskCompletionRepository.findDetailedByIdTaskCompletion(99L)).thenReturn(Optional.of(entry));
+        when(taskCompletionRepository.findDetailedByUid(entryUid(99L))).thenReturn(Optional.of(entry));
         locked(task);
         when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(entry));
         when(taskCompletionRepository.save(entry)).thenReturn(entry);
 
-        taskCompletionService.undo(99L);
+        taskCompletionService.undo(entryUid(99L));
 
         // The chore changed hands here exactly as it does when a round is recorded, so the trail
         // must say so down this path too - undoing a cover is not a silent reassignment.
@@ -656,13 +659,13 @@ class TaskCompletionServiceTest {
     @Test
     void undo_anOlderEntry_isRefused() {
         TaskCompletion older = entry(50L, DUE.minusWeeks(1));
-        when(taskCompletionRepository.findDetailedByIdTaskCompletion(50L)).thenReturn(Optional.of(older));
+        when(taskCompletionRepository.findDetailedByUid(entryUid(50L))).thenReturn(Optional.of(older));
         when(taskRepository.findForUpdateByUid(TASK_UID)).thenReturn(Optional.of(task()));
         when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(entry(99L, DUE)));
 
         // Putting the anchor back to an earlier round would leave the schedule behind rounds that
         // already happened.
-        assertThatThrownBy(() -> taskCompletionService.undo(50L))
+        assertThatThrownBy(() -> taskCompletionService.undo(entryUid(50L)))
                 .isInstanceOf(BusinessRuleException.class);
         verify(taskRepository, never()).save(any());
     }
@@ -670,12 +673,12 @@ class TaskCompletionServiceTest {
     @Test
     void undo_always_locksTheTaskBeforeCheckingWhichEntryIsNewest() {
         TaskCompletion entry = entry(99L, DUE);
-        when(taskCompletionRepository.findDetailedByIdTaskCompletion(99L)).thenReturn(Optional.of(entry));
+        when(taskCompletionRepository.findDetailedByUid(entryUid(99L))).thenReturn(Optional.of(entry));
         locked(task());
         when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(entry));
         when(taskCompletionRepository.save(entry)).thenReturn(entry);
 
-        taskCompletionService.undo(99L);
+        taskCompletionService.undo(entryUid(99L));
 
         // A completion landing in between would otherwise make this one the second-newest and move
         // the anchor backwards past it.
@@ -686,9 +689,9 @@ class TaskCompletionServiceTest {
     void undo_entryAlreadyUndone_isNotFound() {
         TaskCompletion entry = entry(99L, DUE);
         entry.setIsActive(false);
-        when(taskCompletionRepository.findDetailedByIdTaskCompletion(99L)).thenReturn(Optional.of(entry));
+        when(taskCompletionRepository.findDetailedByUid(entryUid(99L))).thenReturn(Optional.of(entry));
 
-        assertThatThrownBy(() -> taskCompletionService.undo(99L))
+        assertThatThrownBy(() -> taskCompletionService.undo(entryUid(99L)))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -696,25 +699,30 @@ class TaskCompletionServiceTest {
     void getCompletion_undoneEntry_isNotFound() {
         TaskCompletion entry = entry(99L, DUE);
         entry.setIsActive(false);
-        when(taskCompletionRepository.findDetailedByIdTaskCompletion(99L)).thenReturn(Optional.of(entry));
+        when(taskCompletionRepository.findDetailedByUid(entryUid(99L))).thenReturn(Optional.of(entry));
 
-        assertThatThrownBy(() -> taskCompletionService.getCompletion(99L))
+        assertThatThrownBy(() -> taskCompletionService.getCompletion(entryUid(99L)))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test
-    void getCompletion_found_namesItsTaskByUidRatherThanId() {
-        when(taskCompletionRepository.findDetailedByIdTaskCompletion(99L))
+    void getCompletion_found_namesItselfAndItsTaskByUidRatherThanId() {
+        when(taskCompletionRepository.findDetailedByUid(entryUid(99L)))
                 .thenReturn(Optional.of(entry(99L, DUE)));
 
-        TaskCompletionResponse response = taskCompletionService.getCompletion(99L);
+        TaskCompletionResponse response = taskCompletionService.getCompletion(entryUid(99L));
 
+        assertThat(response.getUid()).isEqualTo(entryUid(99L));
         assertThat(response.getTaskUid()).isEqualTo(TASK_UID);
         assertThat(response.getDueDate()).isEqualTo(DUE);
     }
 
+    private static String entryUid(long id) {
+        return "tc-uid-" + id;
+    }
+
     private TaskCompletion entry(Long id, LocalDateTime dueDate) {
-        return TaskCompletion.builder().idTaskCompletion(id).task(task()).dueDate(dueDate)
+        return TaskCompletion.builder().idTaskCompletion(id).uid(entryUid(id)).task(task()).dueDate(dueDate)
                 .outcome(TaskOutcome.DONE).isActive(true)
                 .attributedTo(member(CALLER_MEMBER_ID))
                 .dateCompleted(LocalDateTime.now(ZoneOffset.UTC))
@@ -864,13 +872,13 @@ class TaskCompletionServiceTest {
     void undo_always_releasesTheProofBehindTheRound() {
         TaskCompletion newest = entry(7L, DUE);
         newest.setCompletionPhotoUid("upl-1");
-        when(taskCompletionRepository.findDetailedByIdTaskCompletion(7L))
+        when(taskCompletionRepository.findDetailedByUid(entryUid(7L)))
                 .thenReturn(Optional.of(newest));
         when(taskRepository.findForUpdateByUid(TASK_UID)).thenReturn(Optional.of(task()));
         when(taskRepository.save(any(Task.class))).thenAnswer(i -> i.getArgument(0));
         when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(newest));
 
-        taskCompletionService.undo(7L);
+        taskCompletionService.undo(entryUid(7L));
 
         // An undone round is unreachable, so its proof must not stay a paid-for object.
         verify(uploadService).releaseCompletionPhoto("upl-1");

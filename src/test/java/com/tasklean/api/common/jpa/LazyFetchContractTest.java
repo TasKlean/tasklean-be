@@ -4,11 +4,13 @@ import com.tasklean.api.domain.category.CategoryRepository;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
 import com.tasklean.api.domain.tag.TagRepository;
 import com.tasklean.api.domain.task.TaskRepository;
+import com.tasklean.api.domain.taskcompletion.TaskCompletionRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 
 import java.lang.reflect.Method;
+import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -110,11 +112,56 @@ class LazyFetchContractTest {
     }
 
     @Test
+    void roundFinders_fetchTheChoreAndWhoeverItNames() throws Exception {
+        // TaskCompletionResponse names its chore by uid and renders the member it is attributed
+        // to, so both the single read and every page of a history pay those two joins.
+        assertFetches(TaskCompletionRepository.class, "findDetailedByUid",
+                new Class<?>[]{String.class}, "task", "attributedTo.user");
+        assertFetches(TaskCompletionRepository.class, "findHistory",
+                new Class<?>[]{Long.class, Limit.class}, "task", "attributedTo.user");
+        assertFetches(TaskCompletionRepository.class, "findHistoryAfter",
+                new Class<?>[]{Long.class, LocalDateTime.class, Long.class, Limit.class},
+                "task", "attributedTo.user");
+    }
+
+    @Test
+    void roundAuthorizationFinder_fetchesTheChoreAndNoFurther() throws Exception {
+        // The one place a resolver pays for a join: a round is a level further from the household
+        // than a chore is, so leaving the task a proxy makes getGroup() a hop needing the row.
+        // The household itself stays a proxy, which serves its id - fetching it would be waste.
+        assertThat(pathsOf(TaskCompletionRepository.class, "findWithTaskByUid", String.class))
+                .containsExactly("task");
+    }
+
+    @Test
+    void roundWriteFinders_stayLean() throws Exception {
+        // Both are read to be checked or written, never mapped to a response: the undo guard
+        // compares uids, and the recording path reuses the row a sweep wrote off.
+        assertThat(TaskCompletionRepository.class.getMethod("findLatestByTask", Long.class)
+                .getAnnotation(EntityGraph.class)).isNull();
+        assertThat(TaskCompletionRepository.class.getMethod(
+                "findByTaskIdTaskAndDueDateAndIsActiveTrue", Long.class, LocalDateTime.class)
+                .getAnnotation(EntityGraph.class)).isNull();
+    }
+
+    @Test
     void authorizationFinder_staysLean() throws Exception {
         // The counterpart rule: GroupSecurity reads ids only, so it must not pay for those joins.
         Method method = GroupMemberRepository.class.getMethod("findByUid", String.class);
 
         assertThat(method.getAnnotation(EntityGraph.class)).isNull();
+    }
+
+    // A declared path covers everything on the way to it: "task.group" fetches the task as well,
+    // so a requirement is met by a path that equals it or continues past it.
+    private void assertFetches(Class<?> repository, String method, Class<?>[] parameterTypes,
+                               String... required) throws NoSuchMethodException {
+        String[] declared = pathsOf(repository, method, parameterTypes);
+        for (String path : required) {
+            assertThat(declared)
+                    .as("%s does not fetch %s", method, path)
+                    .anyMatch(d -> d.equals(path) || d.startsWith(path + "."));
+        }
     }
 
     private String[] pathsOf(Class<?> repository, String method, Class<?>... parameterTypes)

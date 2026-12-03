@@ -32,13 +32,13 @@ class TaskCompletionSecurityTest {
     @InjectMocks
     private TaskCompletionSecurity taskCompletionSecurity;
 
-    private static final Long ENTRY_ID = 99L;
+    private static final String ENTRY_UID = "tc-uid-99";
     private static final Long GROUP_ID = 10L;
     private static final Long CALLER_MEMBERSHIP_ID = 4L;
 
     private void entryAttributedTo(Long membershipId) {
-        when(taskCompletionRepository.findWithTaskByIdTaskCompletion(ENTRY_ID)).thenReturn(Optional.of(TaskCompletion.builder()
-                .idTaskCompletion(ENTRY_ID)
+        when(taskCompletionRepository.findWithTaskByUid(ENTRY_UID)).thenReturn(Optional.of(TaskCompletion.builder()
+                .uid(ENTRY_UID)
                 .task(Task.builder().idTask(2L).group(Group.builder().idGroup(GROUP_ID).build()).build())
                 .attributedTo(membershipId == null
                         ? null : GroupMember.builder().idGroupMember(membershipId).build())
@@ -50,7 +50,7 @@ class TaskCompletionSecurityTest {
         entryAttributedTo(9L);
         when(groupSecurity.isMemberOfGroup(GROUP_ID)).thenReturn(true);
 
-        assertThat(taskCompletionSecurity.canView(ENTRY_ID)).isTrue();
+        assertThat(taskCompletionSecurity.canView(ENTRY_UID)).isTrue();
     }
 
     @Test
@@ -58,14 +58,14 @@ class TaskCompletionSecurityTest {
         entryAttributedTo(9L);
         when(groupSecurity.isMemberOfGroup(GROUP_ID)).thenReturn(false);
 
-        assertThat(taskCompletionSecurity.canView(ENTRY_ID)).isFalse();
+        assertThat(taskCompletionSecurity.canView(ENTRY_UID)).isFalse();
     }
 
     @Test
     void canView_entryThatDoesNotExist_isRefusedRatherThanThrowing() {
-        when(taskCompletionRepository.findWithTaskByIdTaskCompletion(ENTRY_ID)).thenReturn(Optional.empty());
+        when(taskCompletionRepository.findWithTaskByUid(ENTRY_UID)).thenReturn(Optional.empty());
 
-        assertThat(taskCompletionSecurity.canView(ENTRY_ID)).isFalse();
+        assertThat(taskCompletionSecurity.canView(ENTRY_UID)).isFalse();
     }
 
     @Test
@@ -74,7 +74,7 @@ class TaskCompletionSecurityTest {
         when(groupSecurity.isAdminOfGroup(GROUP_ID)).thenReturn(false);
         when(groupSecurity.callersMembershipId(GROUP_ID)).thenReturn(Optional.of(CALLER_MEMBERSHIP_ID));
 
-        assertThat(taskCompletionSecurity.canUndo(ENTRY_ID)).isTrue();
+        assertThat(taskCompletionSecurity.canUndo(ENTRY_UID)).isTrue();
     }
 
     @Test
@@ -83,7 +83,7 @@ class TaskCompletionSecurityTest {
         when(groupSecurity.isAdminOfGroup(GROUP_ID)).thenReturn(false);
         when(groupSecurity.callersMembershipId(GROUP_ID)).thenReturn(Optional.of(CALLER_MEMBERSHIP_ID));
 
-        assertThat(taskCompletionSecurity.canUndo(ENTRY_ID)).isFalse();
+        assertThat(taskCompletionSecurity.canUndo(ENTRY_UID)).isFalse();
     }
 
     @Test
@@ -92,7 +92,7 @@ class TaskCompletionSecurityTest {
         when(groupSecurity.isAdminOfGroup(GROUP_ID)).thenReturn(true);
 
         // Somebody has to be able to correct a record for a member who is no longer around.
-        assertThat(taskCompletionSecurity.canUndo(ENTRY_ID)).isTrue();
+        assertThat(taskCompletionSecurity.canUndo(ENTRY_UID)).isTrue();
     }
 
     @Test
@@ -101,7 +101,7 @@ class TaskCompletionSecurityTest {
         when(groupSecurity.isAdminOfGroup(GROUP_ID)).thenReturn(false);
 
         // A missed round names nobody, so a null attribution must not read as "everybody's".
-        assertThat(taskCompletionSecurity.canUndo(ENTRY_ID)).isFalse();
+        assertThat(taskCompletionSecurity.canUndo(ENTRY_UID)).isFalse();
     }
 
     @Test
@@ -110,6 +110,6 @@ class TaskCompletionSecurityTest {
         when(groupSecurity.isAdminOfGroup(GROUP_ID)).thenReturn(false);
         when(groupSecurity.callersMembershipId(GROUP_ID)).thenReturn(Optional.empty());
 
-        assertThat(taskCompletionSecurity.canUndo(ENTRY_ID)).isFalse();
+        assertThat(taskCompletionSecurity.canUndo(ENTRY_UID)).isFalse();
     }
 }

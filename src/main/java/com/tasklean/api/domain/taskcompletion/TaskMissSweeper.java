@@ -24,6 +24,7 @@ import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Writes off the rounds nobody did, as soon as each one's day has passed. The round stays
@@ -163,6 +164,7 @@ public class TaskMissSweeper {
     // then belongs to no one in particular. No minutes: the work did not happen.
     private TaskCompletion missFor(Task task, LocalDateTime due) {
         return TaskCompletion.builder()
+                .uid(UUID.randomUUID().toString())
                 .task(task)
                 .attributedTo(task.getAssignedTo())
                 .outcome(TaskOutcome.MISSED)

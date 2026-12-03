@@ -1517,18 +1517,17 @@
         "tags" : [ "Devices" ]
       }
     },
-    "/api/devices/{id}" : {
+    "/api/devices/{uid}" : {
       "delete" : {
         "description" : "Removes one of the caller's devices (soft-delete) and revokes any session on it.",
         "operationId" : "removeDevice",
         "parameters" : [ {
-          "description" : "the device id",
+          "description" : "the device's uid",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -1565,13 +1564,12 @@
         "description" : "Renames one of the caller's devices.",
         "operationId" : "renameDevice",
         "parameters" : [ {
-          "description" : "the device id",
+          "description" : "the device's uid",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "requestBody" : {
@@ -1616,18 +1614,17 @@
         "tags" : [ "Devices" ]
       }
     },
-    "/api/devices/{id}/logout" : {
+    "/api/devices/{uid}/logout" : {
       "post" : {
         "description" : "Logs out a single device by revoking its session; the device stays listed, without a live\n session.",
         "operationId" : "logoutDevice",
         "parameters" : [ {
-          "description" : "the device id",
+          "description" : "the device's uid",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -3158,18 +3155,17 @@
         "tags" : [ "Tags" ]
       }
     },
-    "/api/task-completions/{id}" : {
+    "/api/task-completions/{uid}" : {
       "delete" : {
         "description" : "Takes an entry back, putting the chore's schedule where it was before it. Whoever the entry\n is attributed to may, as may the household's admin; only the newest entry can be undone.",
         "operationId" : "undoCompletion",
         "parameters" : [ {
-          "description" : "the entry's id",
+          "description" : "the entry's uid",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -3206,13 +3202,12 @@
         "description" : "Returns one entry from a chore's history. Any member of the household may read it.",
         "operationId" : "getCompletion",
         "parameters" : [ {
-          "description" : "the entry's id",
+          "description" : "the entry's uid",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -5253,15 +5248,8 @@
           "deviceName" : {
             "type" : "string"
           },
-          "deviceToken" : {
-            "type" : "string"
-          },
           "deviceType" : {
             "type" : "string"
-          },
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
           },
           "isActive" : {
             "type" : "boolean"
@@ -5273,9 +5261,8 @@
           "osVersion" : {
             "type" : "string"
           },
-          "userId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "uid" : {
+            "type" : "string"
           }
         }
       },
@@ -5549,10 +5536,6 @@
           "deviceType" : {
             "type" : "string"
           },
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "ipAddress" : {
             "type" : "string"
           },
@@ -5561,6 +5544,9 @@
             "format" : "date-time"
           },
           "osVersion" : {
+            "type" : "string"
+          },
+          "uid" : {
             "type" : "string"
           }
         }
@@ -5975,10 +5961,6 @@
             "type" : "string",
             "format" : "date-time"
           },
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "minutes" : {
             "type" : "integer",
             "format" : "int32"
@@ -6001,7 +5983,10 @@
           },
           "taskUid" : {
             "type" : "string",
-            "description" : "The task by its uid, never its row id - an instance is addressed by id, its task is not."
+            "description" : "The chore this round belongs to."
+          },
+          "uid" : {
+            "type" : "string"
           }
         }
       },

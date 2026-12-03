@@ -21,11 +21,11 @@ ON CONFLICT DO NOTHING;
 -- ============================================================================
 -- DEVICES (2 devices: Alice has a phone, Bob has a browser)
 -- ============================================================================
-INSERT INTO device (device_token, device_type, device_name, browser_info, os_version, app_version, user_id)
+INSERT INTO device (uid, device_token, device_type, device_name, browser_info, os_version, app_version, user_id)
 VALUES
-    ('fcm-token-alice-phone-001', 'ANDROID', 'Pixel 8', NULL, 'Android 14', '1.0.0',
+    (gen_random_uuid()::text, 'fcm-token-alice-phone-001', 'ANDROID', 'Pixel 8', NULL, 'Android 14', '1.0.0',
      (SELECT id_user FROM "user" WHERE email = 'alice@example.com')),
-    ('fcm-token-bob-browser-001', 'WEB', 'Chrome Desktop', 'Chrome 126.0', 'Windows 11', '1.0.0',
+    (gen_random_uuid()::text, 'fcm-token-bob-browser-001', 'WEB', 'Chrome Desktop', 'Chrome 126.0', 'Windows 11', '1.0.0',
      (SELECT id_user FROM "user" WHERE email = 'bob@example.com'))
 ON CONFLICT DO NOTHING;
 
@@ -222,8 +222,8 @@ ON CONFLICT DO NOTHING;
 -- ============================================================================
 -- TASK COMPLETIONS (3 recorded instances, all done - one of them a day late)
 -- ============================================================================
-INSERT INTO task_completion (due_date, outcome, minutes, completion_photo_uid, completion_note, date_completed, task_id, group_member_id)
-SELECT NULL, 'DONE', 30, NULL, 'Fixed with new washer from hardware store', NOW() - INTERVAL '2 days',
+INSERT INTO task_completion (uid, due_date, outcome, minutes, completion_photo_uid, completion_note, date_completed, task_id, group_member_id)
+SELECT gen_random_uuid()::text, NULL, 'DONE', 30, NULL, 'Fixed with new washer from hardware store', NOW() - INTERVAL '2 days',
        t.id_task, gm.id_group_member
 FROM task t
 JOIN group_member gm ON gm.user_id = (SELECT id_user FROM "user" WHERE email = 'bob@example.com')
@@ -231,8 +231,8 @@ JOIN group_member gm ON gm.user_id = (SELECT id_user FROM "user" WHERE email = '
 WHERE t.name = 'Fix leaky faucet'
 AND NOT EXISTS (SELECT 1 FROM task_completion tc WHERE tc.task_id = t.id_task AND tc.completion_note = 'Fixed with new washer from hardware store');
 
-INSERT INTO task_completion (due_date, outcome, minutes, completion_photo_uid, completion_note, date_completed, task_id, group_member_id)
-SELECT NOW() - INTERVAL '8 days', 'DONE', 20, NULL, 'Counters wiped and stovetop scrubbed', NOW() - INTERVAL '7 days',
+INSERT INTO task_completion (uid, due_date, outcome, minutes, completion_photo_uid, completion_note, date_completed, task_id, group_member_id)
+SELECT gen_random_uuid()::text, NOW() - INTERVAL '8 days', 'DONE', 20, NULL, 'Counters wiped and stovetop scrubbed', NOW() - INTERVAL '7 days',
        t.id_task, gm.id_group_member
 FROM task t
 JOIN group_member gm ON gm.user_id = (SELECT id_user FROM "user" WHERE email = 'bob@example.com')
@@ -240,8 +240,8 @@ JOIN group_member gm ON gm.user_id = (SELECT id_user FROM "user" WHERE email = '
 WHERE t.name = 'Clean kitchen counters'
 AND NOT EXISTS (SELECT 1 FROM task_completion tc WHERE tc.task_id = t.id_task AND tc.completion_note = 'Counters wiped and stovetop scrubbed');
 
-INSERT INTO task_completion (due_date, outcome, minutes, completion_photo_uid, completion_note, date_completed, task_id, group_member_id)
-SELECT NOW() - INTERVAL '30 days', 'DONE', 45, NULL, 'Monthly deep clean done', NOW() - INTERVAL '30 days',
+INSERT INTO task_completion (uid, due_date, outcome, minutes, completion_photo_uid, completion_note, date_completed, task_id, group_member_id)
+SELECT gen_random_uuid()::text, NOW() - INTERVAL '30 days', 'DONE', 45, NULL, 'Monthly deep clean done', NOW() - INTERVAL '30 days',
        t.id_task, gm.id_group_member
 FROM task t
 JOIN group_member gm ON gm.user_id = (SELECT id_user FROM "user" WHERE email = 'charlie@example.com')

@@ -127,6 +127,9 @@ class TaskMissSweeperTest {
 
         // Four days of neglect must not read as one missed day, or the share understates it.
         verify(taskCompletionRepository, times(4)).save(any());
+        // The other path that writes a round, and the one no request is waiting on: a uid missing
+        // here would break the sweep hourly and silently.
+        assertThat(savedCompletion().getUid()).isNotBlank();
     }
 
     @Test

@@ -61,7 +61,7 @@ class TaskCompletionControllerSecurityTest {
     @MockitoBean
     private GroupMemberRepository groupMemberRepository;
 
-    private static final Long ENTRY_ID = 99L;
+    private static final String ENTRY_UID = "tc-uid-99";
     private static final Long GROUP_ID = 10L;
     private static final Long USER_ID = 1L;
     private static final Long CALLER_MEMBERSHIP_ID = 4L;
@@ -76,8 +76,8 @@ class TaskCompletionControllerSecurityTest {
     // member of that same household in the given group role.
     private void entryAttributedTo(Long attributedMembershipId, GroupRole callerRole) {
         Group group = Group.builder().idGroup(GROUP_ID).uid("grp-1").isActive(true).build();
-        when(taskCompletionRepository.findWithTaskByIdTaskCompletion(ENTRY_ID)).thenReturn(Optional.of(TaskCompletion.builder()
-                .idTaskCompletion(ENTRY_ID).isActive(true)
+        when(taskCompletionRepository.findWithTaskByUid(ENTRY_UID)).thenReturn(Optional.of(TaskCompletion.builder()
+                .uid(ENTRY_UID).isActive(true)
                 .task(Task.builder().idTask(2L).uid("tsk-1").group(group).build())
                 .attributedTo(GroupMember.builder().idGroupMember(attributedMembershipId).build())
                 .build()));
@@ -91,23 +91,23 @@ class TaskCompletionControllerSecurityTest {
     @Test
     void getCompletion_plainMemberOfThatHousehold_ok() throws Exception {
         entryAttributedTo(9L, GroupRole.GROUP_MEMBER);
-        when(taskCompletionService.getCompletion(ENTRY_ID)).thenReturn(new TaskCompletionResponse());
+        when(taskCompletionService.getCompletion(ENTRY_UID)).thenReturn(new TaskCompletionResponse());
 
         // A household's history is the household's business, as its trail is - so reading somebody
         // else's entry is fine, and only changing one is not.
-        mockMvc.perform(get("/api/task-completions/{id}", ENTRY_ID).with(as(UserRole.USER)))
+        mockMvc.perform(get("/api/task-completions/{uid}", ENTRY_UID).with(as(UserRole.USER)))
                 .andExpect(status().isOk());
     }
 
     @Test
     void getCompletion_callerNotInThatHousehold_forbidden() throws Exception {
-        mockMvc.perform(get("/api/task-completions/{id}", ENTRY_ID).with(as(UserRole.USER)))
+        mockMvc.perform(get("/api/task-completions/{uid}", ENTRY_UID).with(as(UserRole.USER)))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void getCompletion_platformAdminOutsideTheHousehold_forbidden() throws Exception {
-        mockMvc.perform(get("/api/task-completions/{id}", ENTRY_ID).with(as(UserRole.SUPER_ADMIN)))
+        mockMvc.perform(get("/api/task-completions/{uid}", ENTRY_UID).with(as(UserRole.SUPER_ADMIN)))
                 .andExpect(status().isForbidden());
     }
 
@@ -116,7 +116,7 @@ class TaskCompletionControllerSecurityTest {
         entryAttributedTo(CALLER_MEMBERSHIP_ID, GroupRole.GROUP_MEMBER);
         when(taskCompletionService.undo(any())).thenReturn(new TaskCompletionResponse());
 
-        mockMvc.perform(delete("/api/task-completions/{id}", ENTRY_ID).with(as(UserRole.USER)))
+        mockMvc.perform(delete("/api/task-completions/{uid}", ENTRY_UID).with(as(UserRole.USER)))
                 .andExpect(status().isOk());
     }
 
@@ -125,7 +125,7 @@ class TaskCompletionControllerSecurityTest {
         entryAttributedTo(9L, GroupRole.GROUP_MEMBER);
 
         // It says somebody did something; only they, or the household's admin, may say otherwise.
-        mockMvc.perform(delete("/api/task-completions/{id}", ENTRY_ID).with(as(UserRole.USER)))
+        mockMvc.perform(delete("/api/task-completions/{uid}", ENTRY_UID).with(as(UserRole.USER)))
                 .andExpect(status().isForbidden());
     }
 
@@ -136,15 +136,15 @@ class TaskCompletionControllerSecurityTest {
 
         // Somebody has to be able to correct a record for a member who is no longer around to
         // correct it themselves.
-        mockMvc.perform(delete("/api/task-completions/{id}", ENTRY_ID).with(as(UserRole.USER)))
+        mockMvc.perform(delete("/api/task-completions/{uid}", ENTRY_UID).with(as(UserRole.USER)))
                 .andExpect(status().isOk());
     }
 
     @Test
     void undoCompletion_entryNobodyIsAttributedTo_forbiddenForAPlainMember() throws Exception {
         Group group = Group.builder().idGroup(GROUP_ID).uid("grp-1").isActive(true).build();
-        when(taskCompletionRepository.findWithTaskByIdTaskCompletion(ENTRY_ID)).thenReturn(Optional.of(TaskCompletion.builder()
-                .idTaskCompletion(ENTRY_ID).isActive(true)
+        when(taskCompletionRepository.findWithTaskByUid(ENTRY_UID)).thenReturn(Optional.of(TaskCompletion.builder()
+                .uid(ENTRY_UID).isActive(true)
                 .task(Task.builder().idTask(2L).uid("tsk-1").group(group).build())
                 .build()));
         when(groupMemberRepository.findByUserIdUserAndGroupIdGroup(USER_ID, GROUP_ID))
@@ -155,13 +155,13 @@ class TaskCompletionControllerSecurityTest {
 
         // A missed round names nobody, so there is no "own entry" to claim - it is the admin's to
         // correct, and a null attribution must not read as "everybody's".
-        mockMvc.perform(delete("/api/task-completions/{id}", ENTRY_ID).with(as(UserRole.USER)))
+        mockMvc.perform(delete("/api/task-completions/{uid}", ENTRY_UID).with(as(UserRole.USER)))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void undoCompletion_entryThatDoesNotExist_forbidden() throws Exception {
-        mockMvc.perform(delete("/api/task-completions/{id}", ENTRY_ID).with(as(UserRole.USER)))
+        mockMvc.perform(delete("/api/task-completions/{uid}", ENTRY_UID).with(as(UserRole.USER)))
                 .andExpect(status().isForbidden());
     }
 }

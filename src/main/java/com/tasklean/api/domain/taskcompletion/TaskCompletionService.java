@@ -34,6 +34,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Recording what became of one scheduled instance of a chore, and taking it back. Every write here
@@ -126,14 +127,14 @@ public class TaskCompletionService {
     }
 
     /**
-     * Returns one instance by its id.
+     * Returns one instance by its uid.
      *
-     * @param id the instance's id
+     * @param uid the instance's uid
      * @return the instance
      * @throws ResourceNotFoundException if there is no such active instance
      */
-    public TaskCompletionResponse getCompletion(Long id) {
-        return TaskCompletionResponse.from(active(id));
+    public TaskCompletionResponse getCompletion(String uid) {
+        return TaskCompletionResponse.from(active(uid));
     }
 
     /**
@@ -144,23 +145,23 @@ public class TaskCompletionService {
      * <p>The stored {@code dueDate} is what makes this exact rather than a guess, and the unique
      * index being partial on {@code is_active} is what lets the freed instance be recorded again.
      *
-     * @param id the instance's id
+     * @param uid the instance's uid
      * @return the task's state after the undo, carried on the instance that was taken back
      * @throws ResourceNotFoundException if there is no such active instance
      * @throws BusinessRuleException     if a later instance has been recorded since
      */
     @Transactional
-    public TaskCompletionResponse undo(Long id) {
-        TaskCompletion completion = active(id);
+    public TaskCompletionResponse undo(String uid) {
+        TaskCompletion completion = active(uid);
         // Locked before the latest-instance check, or a completion landing in between would make
         // this undo the second-newest and move the anchor backwards past it.
         Task task = taskRepository.findForUpdateByUid(completion.getTask().getUid())
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TASK_NOT_FOUND));
 
-        Long latest = taskCompletionRepository.findLatestByTask(task.getIdTask())
-                .map(TaskCompletion::getIdTaskCompletion)
+        String latest = taskCompletionRepository.findLatestByTask(task.getIdTask())
+                .map(TaskCompletion::getUid)
                 .orElse(null);
-        if (!id.equals(latest)) {
+        if (!uid.equals(latest)) {
             throw new BusinessRuleException(
                     "Only the most recent entry in a chore's history can be undone",
                     ErrorCodes.TASK_COMPLETION_NOT_LATEST);
@@ -182,7 +183,7 @@ public class TaskCompletionService {
         boolean handedBack = task.getRecurrenceType() != null && assignmentReset.toDefault(task);
         Task saved = taskRepository.save(task);
 
-        log.info("Task instance undone: id={} taskUid={}", id, saved.getUid());
+        log.info("Task instance undone: uid={} taskUid={}", uid, saved.getUid());
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.COMPLETION_UNDONE,
                 "Entry in \"" + saved.getName() + "\" history undone", saved.getGroup(),
                 roundOf(completion.getDueDate()));
@@ -247,7 +248,8 @@ public class TaskCompletionService {
         boolean claimed = assignee == null && task.getRecurrenceType() == null;
 
         TaskCompletion completion = existing != null ? existing
-                : TaskCompletion.builder().task(task).dueDate(dueDate).build();
+                : TaskCompletion.builder().uid(UUID.randomUUID().toString())
+                        .task(task).dueDate(dueDate).build();
         completion.setAttributedTo(caller);
         completion.setOutcome(outcome);
         // The estimate is snapshotted when nothing better is reported, so a later edit to the
@@ -271,8 +273,8 @@ public class TaskCompletionService {
         boolean handedBack = task.getRecurrenceType() != null && assignmentReset.toDefault(task);
         Task saved = taskRepository.save(task);
 
-        log.info("Task instance recorded: id={} taskUid={} outcome={} claimed={} wasMissed={}",
-                completion.getIdTaskCompletion(), saved.getUid(), outcome, claimed, existing != null);
+        log.info("Task instance recorded: uid={} taskUid={} outcome={} claimed={} wasMissed={}",
+                completion.getUid(), saved.getUid(), outcome, claimed, existing != null);
         // Filed on the chore, not on the row it wrote: a round never gets a CREATE entry of its
         // own, so on its own id it would be invisible to every member but the one who did it.
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(),
@@ -356,8 +358,8 @@ public class TaskCompletionService {
         task.setStatus(TaskStatus.TODO);
     }
 
-    private TaskCompletion active(Long id) {
-        return taskCompletionRepository.findDetailedByIdTaskCompletion(id)
+    private TaskCompletion active(String uid) {
+        return taskCompletionRepository.findDetailedByUid(uid)
                 .filter(tc -> Boolean.TRUE.equals(tc.getIsActive()))
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TASK_COMPLETION_NOT_FOUND));
     }

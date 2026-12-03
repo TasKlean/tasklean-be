@@ -26,11 +26,11 @@ public class TaskCompletionSecurity {
      * Whether the caller may read this entry - i.e. is an active member of the household whose
      * chore it belongs to. A household's history is the household's business, as its trail is.
      *
-     * @param id the entry's id
+     * @param uid the entry's uid
      * @return {@code true} if the caller shares the household
      */
-    public boolean canView(Long id) {
-        return taskCompletionRepository.findWithTaskByIdTaskCompletion(id)
+    public boolean canView(String uid) {
+        return taskCompletionRepository.findWithTaskByUid(uid)
                 .map(entry -> groupSecurity.isMemberOfGroup(groupIdOf(entry)))
                 .orElse(false);
     }
@@ -40,11 +40,11 @@ public class TaskCompletionSecurity {
      * they did something they did not; a group admin may, because somebody has to be able to correct
      * a record for a member who is no longer around to correct it themselves.
      *
-     * @param id the entry's id
+     * @param uid the entry's uid
      * @return {@code true} if the entry is the caller's own, or they administer the household
      */
-    public boolean canUndo(Long id) {
-        return taskCompletionRepository.findWithTaskByIdTaskCompletion(id)
+    public boolean canUndo(String uid) {
+        return taskCompletionRepository.findWithTaskByUid(uid)
                 .map(entry -> {
                     Long groupId = groupIdOf(entry);
                     return groupSecurity.isAdminOfGroup(groupId) || isAttributedToCaller(entry, groupId);

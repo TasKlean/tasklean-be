@@ -27,6 +27,10 @@ public class TaskCompletion {
     @Column(name = "id_task_completion")
     private Long idTaskCompletion;
 
+    /** How the API addresses this entry. The history keyset still breaks ties on the id. */
+    @Column(name = "uid", unique = true, nullable = false, length = 500)
+    private String uid;
+
     /** The instance this row is for — null on a one-off task, which has no schedule. */
     @Column(name = "due_date")
     private LocalDateTime dueDate;

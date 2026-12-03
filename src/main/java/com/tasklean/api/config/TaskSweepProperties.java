@@ -21,8 +21,9 @@ public class TaskSweepProperties {
      * recordable for the whole of its due date and written off once the next day starts, matching
      * the date comparison the recording guard already uses.
      *
-     * <p>Raising it is the only way to let somebody record a round late: a miss takes the round's
-     * slot in {@code uq_tc_task_due}, so once written, that round cannot be recorded at all.
+     * <p>It delays the write-off, it does not decide whether a late round can be recorded: the
+     * anchor stays parked on a written-off round and a late completion reuses that very row. What
+     * raising it buys is a window in which the round is still outstanding rather than missed.
      */
     private int graceDays = 0;
 
