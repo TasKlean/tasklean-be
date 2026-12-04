@@ -671,6 +671,22 @@ class TaskCompletionServiceTest {
     }
 
     @Test
+    void undo_archivedChore_isRefused() {
+        TaskCompletion entry = entry(99L, DUE);
+        when(taskCompletionRepository.findDetailedByUid(entryUid(99L))).thenReturn(Optional.of(entry));
+        Task archived = task();
+        archived.setStatus(TaskStatus.ARCHIVED);
+        when(taskRepository.findForUpdateByUid(TASK_UID)).thenReturn(Optional.of(archived));
+
+        // An undo puts the chore back to TODO, so it would quietly bring a retired one back onto
+        // every board. Refused before the newest-entry check, so nothing is written either way.
+        assertThatThrownBy(() -> taskCompletionService.undo(entryUid(99L)))
+                .isInstanceOf(BusinessRuleException.class);
+        verify(taskRepository, never()).save(any());
+        verify(taskCompletionRepository, never()).save(any());
+    }
+
+    @Test
     void undo_always_locksTheTaskBeforeCheckingWhichEntryIsNewest() {
         TaskCompletion entry = entry(99L, DUE);
         when(taskCompletionRepository.findDetailedByUid(entryUid(99L))).thenReturn(Optional.of(entry));

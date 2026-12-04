@@ -148,7 +148,8 @@ public class TaskCompletionService {
      * @param uid the instance's uid
      * @return the task's state after the undo, carried on the instance that was taken back
      * @throws ResourceNotFoundException if there is no such active instance
-     * @throws BusinessRuleException     if a later instance has been recorded since
+     * @throws BusinessRuleException     if the chore is archived, or a later instance has been
+     *                                   recorded since
      */
     @Transactional
     public TaskCompletionResponse undo(String uid) {
@@ -157,6 +158,13 @@ public class TaskCompletionService {
         // this undo the second-newest and move the anchor backwards past it.
         Task task = taskRepository.findForUpdateByUid(completion.getTask().getUid())
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TASK_NOT_FOUND));
+
+        // An undo puts the chore back to TODO, so one let through here would bring a retired chore
+        // back onto every board as a side effect of correcting its history.
+        if (task.getStatus() == TaskStatus.ARCHIVED) {
+            throw new BusinessRuleException("An entry on an archived chore cannot be undone",
+                    ErrorCodes.TASK_ARCHIVED);
+        }
 
         String latest = taskCompletionRepository.findLatestByTask(task.getIdTask())
                 .map(TaskCompletion::getUid)

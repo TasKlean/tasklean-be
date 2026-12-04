@@ -47,7 +47,7 @@ public final class ErrorCodes {
     /** Somebody already has the chore; hand it on instead of claiming it. */
     public static final String TASK_ALREADY_ASSIGNED = "TASK_ALREADY_ASSIGNED";
 
-    /** The chore is archived; nothing can be recorded against it until it is brought back. */
+    /** The chore is archived: its history can neither be added to nor taken back. */
     public static final String TASK_ARCHIVED = "TASK_ARCHIVED";
 
     /** This round of the chore is already in its history; re-read the task before acting. */

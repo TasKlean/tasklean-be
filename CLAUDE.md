@@ -85,7 +85,7 @@ The model itself is in the bible; these are the invariants that new code breaks 
 - **Early is allowed, one round ahead only** - and that cap is what closes a **double tap** (409, `TASK_ROUND_ALREADY_AHEAD`). **A skip is never early** (`TASK_ROUND_NOT_DUE`): it asserts a round went by and nobody did it.
 - **Every comparison is by date, not instant** - a due date carries the time of day the chore was created at.
 - **The row is locked first** (`findForUpdateByUid`, graph-free: `FOR UPDATE` cannot apply to the nullable side of an outer join). The `exists` check on `(task_id, due_date)` is not the race guard but the one for an anchor moved *back* onto a recorded round.
-- **Only the newest entry may be undone**; `uq_tc_task_due` being partial on `is_active` (V32) frees that round again.
+- **Only the newest entry may be undone, and not on an archived chore** (`TASK_ARCHIVED`, 409): an undo puts the chore back to `TODO`, so one let through would return a retired chore to every board. `uq_tc_task_due` being partial on `is_active` (V32) frees that round again.
 - **History keysets on `(date_completed, id)`, never the nullable due date** (V34 carries the composite).
 - **`TaskMissSweeper`** writes off a round nobody did (hourly; a work list of uids, then each chore locked and committed on its own). One `MISSED` row **per missed round**, no minutes, capped by `maxRoundsPerTask`. **A written-off round stays recordable** - the anchor stays parked on it and a late completion **reuses that row**. `isPast` compares by date, exactly as the recording guard does. Transactions come from a `TransactionTemplate`: a self-call would bypass the proxy and run every sweep in no transaction at all.
 
