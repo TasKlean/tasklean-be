@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -194,7 +195,7 @@ public class TagService {
     private void requireAdminToRename(Tag tag, String name, Long callerUserId) {
         // Compared exactly: the stored spelling is the one the household sees, so changing
         // only its case is still a rename.
-        if (name.equals(tag.getName())) {
+        if (Objects.equals(name, tag.getName())) {
             return;
         }
         groupMemberRepository

@@ -56,6 +56,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class TaskService {
 
+    // The audit field name, spelled as the request DTO does, for every path that moves an assignee.
+    private static final String ASSIGNED_TO_UID = "assignedToUid";
+
     private final TaskRepository taskRepository;
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
@@ -256,7 +259,7 @@ public class TaskService {
                         task::setEstimatedTimeMinutes, request.getEstimatedTimeMinutes())
                 // Compared by id: two loads of one row are not the same object, so comparing the
                 // entities would call every reassignment a change.
-                .track("assignedToUid", idOf(task.getAssignedTo()), idOf(holder))
+                .track(ASSIGNED_TO_UID, idOf(task.getAssignedTo()), idOf(holder))
                 .track("defaultAssigneeUid", idOf(task.getDefaultAssignee()), idOf(owner))
                 .track("categoryUid", idOf(task.getCategory()), idOf(category))
                 // Names only: a tag is text a member wrote, and a group's trail is kept for
@@ -318,7 +321,7 @@ public class TaskService {
         }
 
         AuditChanges changes = AuditChanges.create()
-                .track("assignedToUid", null, caller.getIdGroupMember());
+                .track(ASSIGNED_TO_UID, null, caller.getIdGroupMember());
         task.setAssignedTo(caller);
         Task saved = taskRepository.save(task);
 
@@ -346,7 +349,7 @@ public class TaskService {
         GroupMember assignee = assigneeIn(task.getGroup(), request.getMemberUid());
 
         AuditChanges changes = AuditChanges.create()
-                .track("assignedToUid", idOf(task.getAssignedTo()), idOf(assignee));
+                .track(ASSIGNED_TO_UID, idOf(task.getAssignedTo()), idOf(assignee));
         task.setAssignedTo(assignee);
         Task saved = taskRepository.save(task);
 

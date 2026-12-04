@@ -72,7 +72,7 @@ public class TaskCompletionService {
      */
     @Transactional
     public TaskCompletionResponse complete(String taskUid, CompleteTaskRequest request, Long callerUserId) {
-        return record(taskUid, TaskOutcome.DONE, request.getNote(), request.getMinutes(),
+        return recordRound(taskUid, TaskOutcome.DONE, request.getNote(), request.getMinutes(),
                 request.getPhotoUid(), callerUserId);
     }
 
@@ -91,7 +91,7 @@ public class TaskCompletionService {
      */
     @Transactional
     public TaskCompletionResponse skip(String taskUid, SkipTaskRequest request, Long callerUserId) {
-        return record(taskUid, TaskOutcome.SKIPPED, request.getNote(), null, null, callerUserId);
+        return recordRound(taskUid, TaskOutcome.SKIPPED, request.getNote(), null, null, callerUserId);
     }
 
     /**
@@ -198,38 +198,21 @@ public class TaskCompletionService {
         if (handedBack) {
             // The entry recording a round writes this too: an undo that moves the chore changes
             // hands like any other, and one act must not be audited down only one of its paths.
-            auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.TASK_ASSIGNED,
-                    "Task \"" + saved.getName() + "\" handed back", saved.getGroup(),
-                    AuditChanges.create().track("assignedToUid", idOf(doer),
-                            idOf(saved.getDefaultAssignee())));
+            auditHandedBack(saved, idOf(doer));
         }
         return TaskCompletionResponse.withTaskState(completion, saved.getStatus(), saved.getNextDueDate());
     }
 
-    private TaskCompletionResponse record(String taskUid, TaskOutcome outcome, String note,
-                                          Integer minutes, String photoUid, Long callerUserId) {
+    private TaskCompletionResponse recordRound(String taskUid, TaskOutcome outcome, String note,
+                                               Integer minutes, String photoUid, Long callerUserId) {
         Task task = taskRepository.findForUpdateByUid(taskUid)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TASK_NOT_FOUND));
-        if (task.getStatus() == TaskStatus.ARCHIVED) {
-            throw new BusinessRuleException("An archived chore cannot be recorded against",
-                    ErrorCodes.TASK_ARCHIVED);
-        }
+        requireNotArchived(task);
 
         GroupMember caller = memberOf(task, callerUserId);
         GroupMember assignee = task.getAssignedTo();
-        if (assignee != null && !assignee.getIdGroupMember().equals(caller.getIdGroupMember())) {
-            // Somebody else's chore. Not a 404: the caller can see it on the board, so pretending
-            // it is not there would be a worse answer than saying it is not theirs.
-            throw new AccessDeniedException(ErrorMessages.ACCESS_DENIED);
-        }
-
-        // Only a chore being done needs proof of it. A skip asserts the work did not happen, so
-        // demanding a picture of it would be incoherent.
-        if (outcome == TaskOutcome.DONE
-                && Boolean.TRUE.equals(task.getRequiresPhotoProof()) && photoUid == null) {
-            throw new BusinessRuleException("This chore needs a photo to be marked done",
-                    ErrorCodes.TASK_PHOTO_PROOF_REQUIRED);
-        }
+        requireCallersOwnChore(assignee, caller);
+        requirePhotoProof(task, outcome, photoUid);
 
         LocalDateTime dueDate = task.getNextDueDate();
         requireRecordable(task, outcome, dueDate);
@@ -260,12 +243,7 @@ public class TaskCompletionService {
                         .task(task).dueDate(dueDate).build();
         completion.setAttributedTo(caller);
         completion.setOutcome(outcome);
-        // The estimate is snapshotted when nothing better is reported, so a later edit to the
-        // estimate cannot rewrite what the share said last month. A skipped round gets none of it:
-        // nobody spent that time, and the share must not read as though they had.
-        completion.setMinutes(outcome == TaskOutcome.DONE
-                ? (minutes != null ? minutes : task.getEstimatedTimeMinutes())
-                : null);
+        completion.setMinutes(minutesFor(task, outcome, minutes));
         completion.setCompletionPhotoUid(
                 uploadService.attachCompletionPhoto(photoUid, task, callerUserId));
         completion.setCompletionNote(note);
@@ -299,12 +277,52 @@ public class TaskCompletionService {
         if (handedBack) {
             // Only when it really changes hands: a chore that comes back to the same owner every
             // round would otherwise file an entry saying so, for ever, on an append-only trail.
-            auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.TASK_ASSIGNED,
-                    "Task \"" + saved.getName() + "\" handed back", saved.getGroup(),
-                    AuditChanges.create().track("assignedToUid", caller.getIdGroupMember(),
-                            idOf(saved.getDefaultAssignee())));
+            auditHandedBack(saved, caller.getIdGroupMember());
         }
         return TaskCompletionResponse.withTaskState(completion, saved.getStatus(), saved.getNextDueDate());
+    }
+
+    private void requireNotArchived(Task task) {
+        if (task.getStatus() == TaskStatus.ARCHIVED) {
+            throw new BusinessRuleException("An archived chore cannot be recorded against",
+                    ErrorCodes.TASK_ARCHIVED);
+        }
+    }
+
+    // Somebody else's chore. Not a 404: the caller can see it on the board, so pretending
+    // it is not there would be a worse answer than saying it is not theirs.
+    private void requireCallersOwnChore(GroupMember assignee, GroupMember caller) {
+        if (assignee != null && !assignee.getIdGroupMember().equals(caller.getIdGroupMember())) {
+            throw new AccessDeniedException(ErrorMessages.ACCESS_DENIED);
+        }
+    }
+
+    // Only a chore being done needs proof of it. A skip asserts the work did not happen, so
+    // demanding a picture of it would be incoherent.
+    private void requirePhotoProof(Task task, TaskOutcome outcome, String photoUid) {
+        if (outcome == TaskOutcome.DONE
+                && Boolean.TRUE.equals(task.getRequiresPhotoProof()) && photoUid == null) {
+            throw new BusinessRuleException("This chore needs a photo to be marked done",
+                    ErrorCodes.TASK_PHOTO_PROOF_REQUIRED);
+        }
+    }
+
+    // The estimate is snapshotted when nothing better is reported, so a later edit to the
+    // estimate cannot rewrite what the share said last month. A skipped round gets none of it:
+    // nobody spent that time, and the share must not read as though they had.
+    private Integer minutesFor(Task task, TaskOutcome outcome, Integer minutes) {
+        if (outcome != TaskOutcome.DONE) {
+            return null;
+        }
+        return minutes != null ? minutes : task.getEstimatedTimeMinutes();
+    }
+
+    // Both paths that end a round hand the chore back, and the entry has to read the same
+    // either way: one act audited two ways reads as two different things on the trail.
+    private void auditHandedBack(Task task, Long from) {
+        auditLogService.recordEvent(AuditEntityType.TASK, task.getIdTask(), AuditAction.TASK_ASSIGNED,
+                "Task \"" + task.getName() + "\" handed back", task.getGroup(),
+                AuditChanges.create().track("assignedToUid", from, idOf(task.getDefaultAssignee())));
     }
 
     /**
