@@ -12,8 +12,7 @@ import java.time.LocalDateTime;
 @Builder
 public class DeviceResponse {
 
-    private Long id;
-    private String deviceToken;
+    private String uid;
     private String deviceType;
     private String deviceName;
     private String browserInfo;
@@ -21,14 +20,12 @@ public class DeviceResponse {
     private String appVersion;
     private Boolean isActive;
     private LocalDateTime lastUsed;
-    private Long userId;
     private LocalDateTime dateCreated;
     private LocalDateTime dateUpdated;
 
     public static DeviceResponse from(Device device) {
         return DeviceResponse.builder()
-                .id(device.getIdDevice())
-                .deviceToken(device.getDeviceToken())
+                .uid(device.getUid())
                 .deviceType(device.getDeviceType())
                 .deviceName(device.getDeviceName())
                 .browserInfo(device.getBrowserInfo())
@@ -36,7 +33,6 @@ public class DeviceResponse {
                 .appVersion(device.getAppVersion())
                 .isActive(device.getIsActive())
                 .lastUsed(device.getLastUsed())
-                .userId(device.getUser().getIdUser())
                 .dateCreated(device.getDateCreated())
                 .dateUpdated(device.getDateUpdated())
                 .build();

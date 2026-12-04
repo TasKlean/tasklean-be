@@ -24,11 +24,13 @@ public final class ErrorMessages {
     public static final String PHOTO_NEEDS_AN_EXISTING_GROUP =
             "A group photo can only be set once the group exists";
     public static final String TASK_NOT_FOUND = "Task not found";
+    public static final String TASK_COMPLETION_NOT_FOUND = "Task history entry not found";
     public static final String CATEGORY_NOT_FOUND = "Category not found";
     public static final String TAG_NOT_FOUND = "Tag not found";
     public static final String DEVICE_NOT_FOUND = "Device not found";
     public static final String NOTIFICATION_NOT_FOUND = "Notification not found";
     public static final String ASSIGNED_MEMBER_NOT_FOUND = "Assigned member not found";
+    public static final String DEFAULT_ASSIGNEE_NOT_FOUND = "Default assignee not found";
     public static final String ENDPOINT_NOT_FOUND = "Endpoint not found";
     public static final String METHOD_NOT_ALLOWED = "HTTP method not allowed for this endpoint";
     public static final String AUTHENTICATION_REQUIRED = "Authentication required";

@@ -6,9 +6,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 @Entity
-@Table(name = "category", uniqueConstraints = {
-        @UniqueConstraint(columnNames = {"group_id", "name"})
-})
+@Table(name = "category")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -20,6 +18,9 @@ public class Category extends BaseEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id_category")
     private Long idCategory;
+
+    @Column(name = "uid", unique = true, nullable = false, length = 500)
+    private String uid;
 
     @Column(name = "name", nullable = false, length = 100)
     private String name;

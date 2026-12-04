@@ -12,23 +12,23 @@ import java.time.LocalDateTime;
 @Builder
 public class CategoryResponse {
 
-    private Long id;
+    private String uid;
     private String name;
     private String color;
     private String icon;
+    private String groupUid;
     private Boolean isActive;
-    private Long groupId;
     private LocalDateTime dateCreated;
     private LocalDateTime dateUpdated;
 
     public static CategoryResponse from(Category category) {
         return CategoryResponse.builder()
-                .id(category.getIdCategory())
+                .uid(category.getUid())
                 .name(category.getName())
                 .color(category.getColor())
                 .icon(category.getIcon())
+                .groupUid(category.getGroup().getUid())
                 .isActive(category.getIsActive())
-                .groupId(category.getGroup().getIdGroup())
                 .dateCreated(category.getDateCreated())
                 .dateUpdated(category.getDateUpdated())
                 .build();

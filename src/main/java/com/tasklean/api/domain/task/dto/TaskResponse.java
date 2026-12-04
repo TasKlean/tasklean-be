@@ -1,11 +1,23 @@
 package com.tasklean.api.domain.task.dto;
 
+import com.tasklean.api.domain.tag.Tag;
+import com.tasklean.api.domain.tag.dto.TagResponse;
+import com.tasklean.api.domain.task.RecurrenceType;
 import com.tasklean.api.domain.task.Task;
+import com.tasklean.api.domain.task.TaskPriority;
+import com.tasklean.api.domain.task.TaskStatus;
+import com.tasklean.api.domain.groupmember.dto.MemberSummaryResponse;
 import lombok.*;
 
 import java.time.LocalDateTime;
-import java.util.Map;
+import java.util.List;
 
+/**
+ * A task as returned by the API. Carries the people behind its author and assignee rather than
+ * ids, so a client can render it without a second call. Its tags are passed in rather than read
+ * off the task: they live in their own join table, which a task entity deliberately knows
+ * nothing about.
+ */
 @Getter
 @Setter
 @NoArgsConstructor
@@ -13,49 +25,63 @@ import java.util.Map;
 @Builder
 public class TaskResponse {
 
-    private Long id;
     private String uid;
     private String name;
     private String description;
-    private String taskPhotoUrl;
-    private String priority;
-    private String recurrenceType;
-    private Map<String, Object> recurrencePattern;
+    private TaskPriority priority;
+    private RecurrenceType recurrenceType;
     private LocalDateTime nextDueDate;
     private Boolean requiresPhotoProof;
+
+    private String photoUid;
     private Integer estimatedTimeMinutes;
-    private String status;
-    private Boolean isActive;
+    private TaskStatus status;
     private LocalDateTime dateCreated;
     private LocalDateTime dateUpdated;
     private LocalDateTime dateCompleted;
-    private Long groupId;
-    private Long createdById;
-    private Long assignedToId;
-    private Long categoryId;
+    private String groupUid;
+    private MemberSummaryResponse createdBy;
+    private MemberSummaryResponse assignedTo;
 
-    public static TaskResponse from(Task task) {
+    /** Whose chore it normally is; who gets it back when a round ends. */
+    private MemberSummaryResponse defaultAssignee;
+    private String categoryUid;
+    private List<TagResponse> tags;
+
+    /** Derived, never stored: a stored flag is wrong from the due moment until something writes. */
+    private Boolean overdue;
+
+    public static TaskResponse from(Task task, List<Tag> tags, LocalDateTime now) {
         return TaskResponse.builder()
-                .id(task.getIdTask())
                 .uid(task.getUid())
                 .name(task.getName())
                 .description(task.getDescription())
-                .taskPhotoUrl(task.getTaskPhotoUrl())
                 .priority(task.getPriority())
                 .recurrenceType(task.getRecurrenceType())
-                .recurrencePattern(task.getRecurrencePattern())
                 .nextDueDate(task.getNextDueDate())
                 .requiresPhotoProof(task.getRequiresPhotoProof())
+                .photoUid(task.getPhotoUid())
                 .estimatedTimeMinutes(task.getEstimatedTimeMinutes())
                 .status(task.getStatus())
-                .isActive(task.getIsActive())
                 .dateCreated(task.getDateCreated())
                 .dateUpdated(task.getDateUpdated())
                 .dateCompleted(task.getDateCompleted())
-                .groupId(task.getGroup().getIdGroup())
-                .createdById(task.getCreatedBy().getIdGroupMember())
-                .assignedToId(task.getAssignedTo() != null ? task.getAssignedTo().getIdGroupMember() : null)
-                .categoryId(task.getCategory() != null ? task.getCategory().getIdCategory() : null)
+                .groupUid(task.getGroup().getUid())
+                .createdBy(MemberSummaryResponse.from(task.getCreatedBy()))
+                .assignedTo(MemberSummaryResponse.from(task.getAssignedTo()))
+                .defaultAssignee(MemberSummaryResponse.from(task.getDefaultAssignee()))
+                .categoryUid(task.getCategory() != null ? task.getCategory().getUid() : null)
+                .tags(tags.stream().map(TagResponse::from).toList())
+                .overdue(overdue(task, now))
                 .build();
+    }
+
+
+    // One definition of late, shared with the board's filter: only a chore still waiting to be
+    // done can be late, and an undated one has nothing to be late for.
+    private static boolean overdue(Task task, LocalDateTime now) {
+        return task.getNextDueDate() != null
+                && task.getNextDueDate().isBefore(now)
+                && TaskStatus.OPEN.contains(task.getStatus());
     }
 }

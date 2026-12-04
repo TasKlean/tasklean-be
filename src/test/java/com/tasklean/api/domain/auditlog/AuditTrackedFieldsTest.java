@@ -1,9 +1,15 @@
 package com.tasklean.api.domain.auditlog;
 
-import com.tasklean.api.domain.category.dto.CategoryRequest;
+import com.tasklean.api.domain.category.dto.CategoryCreateRequest;
+import com.tasklean.api.domain.category.dto.CategoryUpdateRequest;
 import com.tasklean.api.domain.group.dto.GroupRequest;
-import com.tasklean.api.domain.tag.dto.TagRequest;
-import com.tasklean.api.domain.task.dto.TaskRequest;
+import com.tasklean.api.domain.tag.dto.TagCreateRequest;
+import com.tasklean.api.domain.tag.dto.TagUpdateRequest;
+import com.tasklean.api.domain.task.dto.AssignTaskRequest;
+import com.tasklean.api.domain.task.dto.TaskCreateRequest;
+import com.tasklean.api.domain.task.dto.TaskUpdateRequest;
+import com.tasklean.api.domain.taskcompletion.dto.CompleteTaskRequest;
+import com.tasklean.api.domain.taskcompletion.dto.SkipTaskRequest;
 import com.tasklean.api.domain.user.dto.UserRequest;
 import org.junit.jupiter.api.Test;
 
@@ -33,17 +39,50 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AuditTrackedFieldsTest {
 
     @Test
-    void taskRequest_everyField_isClassified() {
-        assertEveryFieldClassified(TaskRequest.class,
+    void taskUpdateRequest_everyField_isClassified() {
+        assertEveryFieldClassified(TaskUpdateRequest.class,
                 // Fixed tokens, a flag, a number and a date - nothing a person wrote.
                 Set.of("priority", "recurrenceType", "nextDueDate", "requiresPhotoProof",
-                        "estimatedTimeMinutes", "status"),
-                // Free text, an image key, free-form JSON, and two associations compared by
-                // internal id - an id must never reach a response.
-                Set.of("name", "description", "taskPhotoUrl", "recurrencePattern",
-                        "assignedToId", "categoryId"),
-                // A task cannot move group or change author, so updateTask ignores both.
-                Set.of("groupId", "createdById"));
+                        "estimatedTimeMinutes"),
+                // Free text, two associations whose values are a membership uid and a category id
+                // - neither says anything on its own - the tags, which are text as well, and the
+                // photo, a pointer that says nothing about what it points at.
+                Set.of("name", "description", "assignedToUid", "defaultAssigneeUid", "categoryUid",
+                        "tagNames", "photoUid"),
+                Set.of());
+    }
+
+    @Test
+    void taskCreateRequest_everyField_isClassified() {
+        // Everything editable is inherited from the update request above; a create adds only the
+        // household, which no edit can change and so no entry ever reports. The photo is set here
+        // too, but a creation entry names no fields at all - only an update does.
+        assertEveryFieldClassified(TaskCreateRequest.class, Set.of(), Set.of(),
+                Set.of("groupUid", "photoUid"));
+    }
+
+    @Test
+    void assignTaskRequest_everyField_isClassified() {
+        // Recorded, value withheld - a membership uid says nothing on its own. The entry names it
+        // "assignedToUid", as an edit of the task does: one field must not read as two in the trail
+        // just because two endpoints can move it.
+        assertEveryFieldClassified(AssignTaskRequest.class,
+                Set.of(),
+                Set.of("memberUid"),
+                Set.of());
+    }
+
+    @Test
+    void completeTaskRequest_everyField_isClassified() {
+        // A round is an event, not an edit: the action says what became of it, so everything sent
+        // here is untracked - the note is a person's text and the minutes are read from the share.
+        assertEveryFieldClassified(CompleteTaskRequest.class, Set.of(), Set.of(),
+                Set.of("note", "minutes", "photoUid"));
+    }
+
+    @Test
+    void skipTaskRequest_everyField_isClassified() {
+        assertEveryFieldClassified(SkipTaskRequest.class, Set.of(), Set.of(), Set.of("note"));
     }
 
     @Test
@@ -65,19 +104,30 @@ class AuditTrackedFieldsTest {
     }
 
     @Test
-    void categoryRequest_everyField_isClassified() {
-        assertEveryFieldClassified(CategoryRequest.class,
+    void categoryUpdateRequest_everyField_isClassified() {
+        assertEveryFieldClassified(CategoryUpdateRequest.class,
                 Set.of("color", "icon"),
                 Set.of("name"),
-                Set.of("groupId"));
+                Set.of());
     }
 
     @Test
-    void tagRequest_everyField_isClassified() {
-        assertEveryFieldClassified(TagRequest.class,
+    void categoryCreateRequest_everyField_isClassified() {
+        // A create adds only the household, which no edit can change and so no entry reports.
+        assertEveryFieldClassified(CategoryCreateRequest.class, Set.of(), Set.of(), Set.of("groupUid"));
+    }
+
+    @Test
+    void tagUpdateRequest_everyField_isClassified() {
+        assertEveryFieldClassified(TagUpdateRequest.class,
                 Set.of("color"),
                 Set.of("name"),
-                Set.of("groupId"));
+                Set.of());
+    }
+
+    @Test
+    void tagCreateRequest_everyField_isClassified() {
+        assertEveryFieldClassified(TagCreateRequest.class, Set.of(), Set.of(), Set.of("groupUid"));
     }
 
     private static void assertEveryFieldClassified(Class<?> request, Set<String> valuesShown,

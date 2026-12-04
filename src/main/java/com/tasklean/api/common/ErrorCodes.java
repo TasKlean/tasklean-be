@@ -32,6 +32,30 @@ public final class ErrorCodes {
     /** The page cursor was not one we handed out; ask for the list again without one. */
     public static final String PAGE_CURSOR_INVALID = "PAGE_CURSOR_INVALID";
 
+    /** The chore asks for a photo and none was sent. */
+    public static final String TASK_PHOTO_PROOF_REQUIRED = "TASK_PHOTO_PROOF_REQUIRED";
+
+    /** The round is not due yet; nothing to record until it comes round. */
+    public static final String TASK_ROUND_NOT_DUE = "TASK_ROUND_NOT_DUE";
+
+    /** A round was already done ahead of schedule; wait for this one to come due. */
+    public static final String TASK_ROUND_ALREADY_AHEAD = "TASK_ROUND_ALREADY_AHEAD";
+
+    /** The due date has already gone by; a chore is scheduled forwards. */
+    public static final String TASK_DUE_DATE_PAST = "TASK_DUE_DATE_PAST";
+
+    /** Somebody already has the chore; hand it on instead of claiming it. */
+    public static final String TASK_ALREADY_ASSIGNED = "TASK_ALREADY_ASSIGNED";
+
+    /** The chore is archived: its history can neither be added to nor taken back. */
+    public static final String TASK_ARCHIVED = "TASK_ARCHIVED";
+
+    /** This round of the chore is already in its history; re-read the task before acting. */
+    public static final String TASK_INSTANCE_ALREADY_RECORDED = "TASK_INSTANCE_ALREADY_RECORDED";
+
+    /** Only the newest entry in a chore's history can be undone, and this one is not it. */
+    public static final String TASK_COMPLETION_NOT_LATEST = "TASK_COMPLETION_NOT_LATEST";
+
     private ErrorCodes() {
     }
 }

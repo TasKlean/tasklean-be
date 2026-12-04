@@ -7,11 +7,13 @@ import com.tasklean.api.common.web.RequestContext;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.device.dto.DeviceRequest;
+import com.tasklean.api.domain.device.dto.DeviceResponse;
 import com.tasklean.api.domain.device.dto.MyDeviceResponse;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -63,21 +65,32 @@ class DeviceServiceTest {
     }
 
     private Device ownedDevice(Long id, String clientId) {
-        return Device.builder().idDevice(id).clientDeviceId(clientId).deviceName("Chrome on Windows")
-                .isActive(true).user(user()).build();
+        return Device.builder().idDevice(id).uid("dev-uid-" + id).clientDeviceId(clientId)
+                .deviceName("Chrome on Windows").isActive(true).user(user()).build();
+    }
+
+    private void callerOwns(Device device) {
+        when(deviceRepository.findByUidAndUserIdUserAndIsActiveTrue(device.getUid(), USER_ID))
+                .thenReturn(Optional.of(device));
     }
 
     @Test
     void registerDevice_success() {
         when(deviceRepository.existsByDeviceToken("tok-1")).thenReturn(false);
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user()));
-        when(deviceRepository.save(any(Device.class))).thenAnswer(i -> {
+        ArgumentCaptor<Device> saved = ArgumentCaptor.forClass(Device.class);
+        when(deviceRepository.save(saved.capture())).thenAnswer(i -> {
             Device d = i.getArgument(0);
             d.setIdDevice(1L);
             return d;
         });
 
-        assertThat(deviceService.registerDevice(USER_ID, request()).getDeviceToken()).isEqualTo("tok-1");
+        DeviceResponse response = deviceService.registerDevice(USER_ID, request());
+
+        // A row the API addresses by uid must be given one as it is created: the column is NOT
+        // NULL, and a mocked repository is the one place that would not say so.
+        assertThat(response.getUid()).isNotBlank();
+        assertThat(saved.getValue().getUid()).isEqualTo(response.getUid());
     }
 
     @Test
@@ -125,6 +138,9 @@ class DeviceServiceTest {
         assertThat(outcome.device().getClientDeviceId()).isEqualTo("client-abc");
         assertThat(outcome.device().getDeviceName()).isEqualTo("Chrome on Windows");
         assertThat(outcome.device().getIpAddress()).isEqualTo("203.0.113.5");
+        // The uid is NOT NULL and this is the path that creates a device on every first sign-in,
+        // so forgetting it here would fail the login itself. A mock will not say so.
+        assertThat(outcome.device().getUid()).isNotBlank();
     }
 
     @Test
@@ -238,49 +254,67 @@ class DeviceServiceTest {
 
     @Test
     void logoutMyDevice_owned_revokesSessions() {
-        when(deviceRepository.findById(7L)).thenReturn(Optional.of(ownedDevice(7L, "c")));
+        Device device = ownedDevice(7L, "c");
+        callerOwns(device);
 
-        deviceService.logoutMyDevice(USER_ID, 7L);
+        deviceService.logoutMyDevice(USER_ID, device.getUid());
 
         verify(refreshTokenRepository).revokeAllByDeviceId(7L);
         verify(auditLogService).recordAccountEvent(eq(USER_ID), eq(AuditAction.SESSION_REVOKED), anyString());
     }
 
     @Test
-    void logoutMyDevice_notOwned_throws() {
-        Device someoneElses = Device.builder().idDevice(7L)
-                .user(User.builder().idUser(999L).build()).build();
-        when(deviceRepository.findById(7L)).thenReturn(Optional.of(someoneElses));
+    void logoutMyDevice_notTheCallersOrRemoved_throws() {
+        when(deviceRepository.findByUidAndUserIdUserAndIsActiveTrue("dev-uid-7", USER_ID))
+                .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> deviceService.logoutMyDevice(USER_ID, 7L))
+        assertThatThrownBy(() -> deviceService.logoutMyDevice(USER_ID, "dev-uid-7"))
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(refreshTokenRepository, never()).revokeAllByDeviceId(any());
     }
 
     @Test
+    void logoutMyDevice_always_looksTheDeviceUpScopedToTheCaller() {
+        Device device = ownedDevice(7L, "c");
+        callerOwns(device);
+
+        deviceService.logoutMyDevice(USER_ID, device.getUid());
+
+        // Ownership and the soft-delete filter are the query's, so nothing may reach a device
+        // through the unscoped finder and check afterwards. A mock cannot apply the predicates
+        // themselves - what it can prove is that no path asks for a device without them.
+        verify(deviceRepository).findByUidAndUserIdUserAndIsActiveTrue(device.getUid(), USER_ID);
+        verify(deviceRepository, never()).findById(any());
+    }
+
+    @Test
     void deleteMyDevice_owned_softDeletesAndRevokes() {
         Device device = ownedDevice(7L, "c");
-        when(deviceRepository.findById(7L)).thenReturn(Optional.of(device));
+        callerOwns(device);
 
-        deviceService.deleteMyDevice(USER_ID, 7L);
+        deviceService.deleteMyDevice(USER_ID, device.getUid());
 
         assertThat(device.getIsActive()).isFalse();
         verify(deviceRepository).save(device);
         verify(refreshTokenRepository).revokeAllByDeviceId(7L);
+        verify(deviceRepository, never()).findById(any());
         verify(auditLogService).recordAccountEvent(eq(USER_ID), eq(AuditAction.DEVICE_REMOVED), anyString());
     }
 
     @Test
     void renameMyDevice_owned_updatesName() {
         Device device = ownedDevice(7L, "c");
-        when(deviceRepository.findById(7L)).thenReturn(Optional.of(device));
+        callerOwns(device);
         when(deviceRepository.save(any(Device.class))).thenAnswer(i -> i.getArgument(0));
         when(refreshTokenRepository.findActiveDeviceIds(eq(USER_ID), any())).thenReturn(List.of());
 
-        MyDeviceResponse response = deviceService.renameMyDevice(USER_ID, 7L, "Work PC");
+        MyDeviceResponse response = deviceService.renameMyDevice(USER_ID, device.getUid(), "Work PC");
 
         assertThat(device.getDeviceName()).isEqualTo("Work PC");
         assertThat(response.getDeviceName()).isEqualTo("Work PC");
+        // The device is named by its uid on the way out too, never by the row id.
+        assertThat(response.getUid()).isEqualTo(device.getUid());
+        verify(deviceRepository, never()).findById(any());
     }
 
     // --- deleteAllMyDevices ---

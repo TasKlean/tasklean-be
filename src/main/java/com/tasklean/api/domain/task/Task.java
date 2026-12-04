@@ -29,20 +29,22 @@ public class Task extends BaseEntity {
     @Column(name = "uid", unique = true, nullable = false, length = 500)
     private String uid;
 
-    @Column(name = "name", nullable = false, length = 255)
+    @Column(name = "name", nullable = false)
     private String name;
 
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
-    @Column(name = "task_photo_url", length = 500)
-    private String taskPhotoUrl;
+    @Column(name = "photo_uid", length = 100)
+    private String photoUid;
 
-    @Column(name = "priority", nullable = false, length = 50)
-    private String priority;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "priority", length = 50)
+    private TaskPriority priority;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "recurrence_type", length = 50)
-    private String recurrenceType;
+    private RecurrenceType recurrenceType;
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "recurrence_pattern", columnDefinition = "jsonb")
@@ -58,8 +60,9 @@ public class Task extends BaseEntity {
     @Column(name = "estimated_time_minutes")
     private Integer estimatedTimeMinutes;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 50)
-    private String status;
+    private TaskStatus status;
 
     @Builder.Default
     @Column(name = "is_active", nullable = false)
@@ -79,6 +82,11 @@ public class Task extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "assigned_to")
     private GroupMember assignedTo;
+
+    /** Whose chore this normally is. A round ending hands {@link #assignedTo} back to it. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "default_assignee")
+    private GroupMember defaultAssignee;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "category_id")

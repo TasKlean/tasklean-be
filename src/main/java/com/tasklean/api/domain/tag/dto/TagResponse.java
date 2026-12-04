@@ -12,21 +12,21 @@ import java.time.LocalDateTime;
 @Builder
 public class TagResponse {
 
-    private Long id;
+    private String uid;
     private String name;
     private String color;
+    private String groupUid;
     private Boolean isActive;
-    private Long groupId;
     private LocalDateTime dateCreated;
     private LocalDateTime dateUpdated;
 
     public static TagResponse from(Tag tag) {
         return TagResponse.builder()
-                .id(tag.getIdTag())
+                .uid(tag.getUid())
                 .name(tag.getName())
                 .color(tag.getColor())
+                .groupUid(tag.getGroup().getUid())
                 .isActive(tag.getIsActive())
-                .groupId(tag.getGroup().getIdGroup())
                 .dateCreated(tag.getDateCreated())
                 .dateUpdated(tag.getDateUpdated())
                 .build();

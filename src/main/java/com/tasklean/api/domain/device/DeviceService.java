@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Manages user devices. Covers both roles the device table now plays: push-notification
@@ -59,6 +60,7 @@ public class DeviceService {
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.USER_NOT_FOUND));
 
         Device device = Device.builder()
+                .uid(UUID.randomUUID().toString())
                 .deviceToken(request.getDeviceToken())
                 .deviceType(request.getDeviceType())
                 .deviceName(request.getDeviceName())
@@ -70,7 +72,7 @@ public class DeviceService {
                 .user(user)
                 .build();
         Device saved = deviceRepository.save(device);
-        log.info("Device registered: id={} user={}", saved.getIdDevice(), user.getIdUser());
+        log.info("Device registered: uid={} user={}", saved.getUid(), user.getIdUser());
         return DeviceResponse.from(saved);
     }
 
@@ -108,6 +110,7 @@ public class DeviceService {
 
         if (device == null) {
             device = Device.builder()
+                    .uid(UUID.randomUUID().toString())
                     .clientDeviceId(clientDeviceId)
                     .deviceType(info.type())
                     .deviceName(info.displayName())
@@ -178,14 +181,14 @@ public class DeviceService {
      * Renames one of the caller's devices.
      *
      * @param userId the caller's user id
-     * @param id     the device id
+     * @param uid    the device's uid
      * @param name   the new display name
      * @return the updated device
      * @throws ResourceNotFoundException if the device doesn't exist or isn't the caller's
      */
     @Transactional
-    public MyDeviceResponse renameMyDevice(Long userId, Long id, String name) {
-        Device device = getOwnedDevice(userId, id);
+    public MyDeviceResponse renameMyDevice(Long userId, String uid, String name) {
+        Device device = getOwnedDevice(userId, uid);
         device.setDeviceName(name);
         Device saved = deviceRepository.save(device);
 
@@ -202,14 +205,14 @@ public class DeviceService {
      * row stays (it shows as inactive).
      *
      * @param userId the caller's user id
-     * @param id     the device id
+     * @param uid    the device's uid
      * @throws ResourceNotFoundException if the device doesn't exist or isn't the caller's
      */
     @Transactional
-    public void logoutMyDevice(Long userId, Long id) {
-        Device device = getOwnedDevice(userId, id);
+    public void logoutMyDevice(Long userId, String uid) {
+        Device device = getOwnedDevice(userId, uid);
         refreshTokenRepository.revokeAllByDeviceId(device.getIdDevice());
-        log.info("Session revoked for device: userId={} deviceId={}", userId, id);
+        log.info("Session revoked for device: userId={} deviceUid={}", userId, uid);
         auditLogService.recordAccountEvent(userId, AuditAction.SESSION_REVOKED,
                 "Session revoked for device: " + device.getDeviceName());
     }
@@ -219,16 +222,16 @@ public class DeviceService {
      * the device is no longer the user's.
      *
      * @param userId the caller's user id
-     * @param id     the device id
+     * @param uid    the device's uid
      * @throws ResourceNotFoundException if the device doesn't exist or isn't the caller's
      */
     @Transactional
-    public void deleteMyDevice(Long userId, Long id) {
-        Device device = getOwnedDevice(userId, id);
+    public void deleteMyDevice(Long userId, String uid) {
+        Device device = getOwnedDevice(userId, uid);
         device.setIsActive(false);
         deviceRepository.save(device);
         refreshTokenRepository.revokeAllByDeviceId(device.getIdDevice());
-        log.info("Device removed: userId={} deviceId={}", userId, id);
+        log.info("Device removed: userId={} deviceUid={}", userId, uid);
         auditLogService.recordAccountEvent(userId, AuditAction.DEVICE_REMOVED,
                 "Device removed: " + device.getDeviceName());
     }
@@ -261,11 +264,10 @@ public class DeviceService {
         }
     }
 
-    // Resolves a device that must belong to the caller. A non-owned or missing id yields the same
-    // "not found" so a caller can't probe other users' device ids.
-    private Device getOwnedDevice(Long userId, Long id) {
-        return deviceRepository.findById(id)
-                .filter(device -> device.getUser().getIdUser().equals(userId))
+    // Ownership and the soft-delete filter are the query's, not a filter over what it returned: a
+    // missing, foreign or removed device is the same "not found", and stops being reachable by uid.
+    private Device getOwnedDevice(Long userId, String uid) {
+        return deviceRepository.findByUidAndUserIdUserAndIsActiveTrue(uid, userId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.DEVICE_NOT_FOUND));
     }
 }

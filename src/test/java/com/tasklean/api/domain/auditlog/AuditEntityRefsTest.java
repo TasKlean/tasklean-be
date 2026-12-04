@@ -1,9 +1,14 @@
 package com.tasklean.api.domain.auditlog;
 
+import com.tasklean.api.domain.auditlog.dto.AuditEntityRef;
+import com.tasklean.api.domain.category.Category;
+import com.tasklean.api.domain.category.CategoryRepository;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
+import com.tasklean.api.domain.tag.Tag;
+import com.tasklean.api.domain.tag.TagRepository;
 import com.tasklean.api.domain.task.Task;
 import com.tasklean.api.domain.task.TaskRepository;
 import com.tasklean.api.domain.user.User;
@@ -40,6 +45,12 @@ class AuditEntityRefsTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private CategoryRepository categoryRepository;
+
+    @Mock
+    private TagRepository tagRepository;
+
     @InjectMocks
     private AuditEntityRefs auditEntityRefs;
 
@@ -50,56 +61,73 @@ class AuditEntityRefsTest {
     @Test
     void resolve_entriesOfOneType_asksForEveryIdInOneQuery() {
         when(taskRepository.findAllById(Set.of(1L, 2L))).thenReturn(List.of(
-                Task.builder().idTask(1L).uid("tsk-1").build(),
-                Task.builder().idTask(2L).uid("tsk-2").build()));
+                Task.builder().idTask(1L).uid("tsk-1").name("Dishes").build(),
+                Task.builder().idTask(2L).uid("tsk-2").name("Bins").build()));
 
-        Map<AuditEntityRefs.EntityKey, String> refs = auditEntityRefs.resolve(
+        Map<AuditEntityRefs.EntityKey, AuditEntityRef> refs = auditEntityRefs.resolve(
                 List.of(entry(AuditEntityType.TASK, 1L), entry(AuditEntityType.TASK, 2L)));
 
-        assertThat(refs).containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.TASK, 1L), "tsk-1")
-                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.TASK, 2L), "tsk-2");
+        assertThat(refs)
+                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.TASK, 1L),
+                        new AuditEntityRef("tsk-1", "Dishes"))
+                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.TASK, 2L),
+                        new AuditEntityRef("tsk-2", "Bins"));
     }
 
     @Test
     void resolve_mixedTypes_queriesEachTypeOnceAndLeavesTheOthersAlone() {
         // A feed mixes types, which is the whole reason resolution is batched per type.
         when(taskRepository.findAllById(Set.of(1L))).thenReturn(List.of(Task.builder().idTask(1L).uid("tsk-1").build()));
-        when(groupRepository.findAllById(Set.of(7L))).thenReturn(List.of(Group.builder().idGroup(7L).uid("grp-7").build()));
+        when(groupRepository.findAllById(Set.of(7L)))
+                .thenReturn(List.of(Group.builder().idGroup(7L).uid("grp-7").name("Flat 3").build()));
 
-        Map<AuditEntityRefs.EntityKey, String> refs = auditEntityRefs.resolve(
+        Map<AuditEntityRefs.EntityKey, AuditEntityRef> refs = auditEntityRefs.resolve(
                 List.of(entry(AuditEntityType.TASK, 1L), entry(AuditEntityType.GROUP, 7L)));
 
-        assertThat(refs).hasSize(2);
+        assertThat(refs).hasSize(2)
+                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.GROUP, 7L),
+                        new AuditEntityRef("grp-7", "Flat 3"));
         verify(groupMemberRepository, never()).findAllById(any());
         verify(userRepository, never()).findAllById(any());
     }
 
     @Test
-    void resolve_membershipAndUserEntries_useTheirUids() {
-        when(groupMemberRepository.findAllById(Set.of(5L)))
-                .thenReturn(List.of(GroupMember.builder().idGroupMember(5L).uid("mem-5").build()));
+    void resolve_membershipAndUserEntries_useTheirUidsAndNameNobody() {
+        // These entries say "Member removed from group" without naming anybody, so resolving a
+        // name here would publish one the trail has chosen to withhold.
+        when(groupMemberRepository.findAllById(Set.of(5L))).thenReturn(List.of(GroupMember.builder()
+                .idGroupMember(5L).uid("mem-5").user(User.builder().name("Ana").build()).build()));
         when(userRepository.findAllById(Set.of(3L)))
-                .thenReturn(List.of(User.builder().idUser(3L).uid("usr-3").build()));
+                .thenReturn(List.of(User.builder().idUser(3L).uid("usr-3").name("Ana").build()));
 
-        Map<AuditEntityRefs.EntityKey, String> refs = auditEntityRefs.resolve(
+        Map<AuditEntityRefs.EntityKey, AuditEntityRef> refs = auditEntityRefs.resolve(
                 List.of(entry(AuditEntityType.GROUP_MEMBER, 5L), entry(AuditEntityType.USER, 3L)));
 
-        assertThat(refs).containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.GROUP_MEMBER, 5L), "mem-5")
-                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.USER, 3L), "usr-3");
+        assertThat(refs)
+                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.GROUP_MEMBER, 5L),
+                        new AuditEntityRef("mem-5", null))
+                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.USER, 3L),
+                        new AuditEntityRef("usr-3", null));
     }
 
     @Test
-    void resolve_idAddressedTypes_needNoLookup() {
-        // Category, Tag and TaskCompletion are addressed by their Long id everywhere in the API,
-        // so that id already is the external reference - a query would answer its own question.
-        Map<AuditEntityRefs.EntityKey, String> refs = auditEntityRefs.resolve(List.of(
-                entry(AuditEntityType.CATEGORY, 4L),
-                entry(AuditEntityType.TAG, 8L),
-                entry(AuditEntityType.TASK_COMPLETION, 12L)));
+    void resolve_labelEntries_useTheirUidsAndNames() {
+        // Looked up by the id the trail stored, so an entry written before these had a uid still
+        // resolves - the column keeps the primary key either way.
+        when(categoryRepository.findAllById(Set.of(4L)))
+                .thenReturn(List.of(Category.builder().idCategory(4L).uid("cat-4").name("Kitchen").build()));
+        when(tagRepository.findAllById(Set.of(8L)))
+                .thenReturn(List.of(Tag.builder().idTag(8L).uid("tag-8").name("quick").build()));
 
-        assertThat(refs).containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.CATEGORY, 4L), "4")
-                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.TAG, 8L), "8")
-                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.TASK_COMPLETION, 12L), "12");
+        Map<AuditEntityRefs.EntityKey, AuditEntityRef> refs = auditEntityRefs.resolve(List.of(
+                entry(AuditEntityType.CATEGORY, 4L),
+                entry(AuditEntityType.TAG, 8L)));
+
+        assertThat(refs)
+                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.CATEGORY, 4L),
+                        new AuditEntityRef("cat-4", "Kitchen"))
+                .containsEntry(new AuditEntityRefs.EntityKey(AuditEntityType.TAG, 8L),
+                        new AuditEntityRef("tag-8", "quick"));
         verify(taskRepository, never()).findAllById(any());
     }
 
@@ -109,7 +137,7 @@ class AuditEntityRefsTest {
         // guaranteed to still be there. A missing target renders as no reference.
         when(taskRepository.findAllById(Set.of(99L))).thenReturn(List.of());
 
-        Map<AuditEntityRefs.EntityKey, String> refs = auditEntityRefs.resolve(List.of(entry(AuditEntityType.TASK, 99L)));
+        Map<AuditEntityRefs.EntityKey, AuditEntityRef> refs = auditEntityRefs.resolve(List.of(entry(AuditEntityType.TASK, 99L)));
 
         assertThat(refs).isEmpty();
     }
@@ -124,17 +152,19 @@ class AuditEntityRefsTest {
     }
 
     @Test
-    void resolveId_idAddressedType_parsesTheReferenceItself() {
-        // Category, Tag and TaskCompletion have no uid, so their id is already the reference.
-        assertThat(auditEntityRefs.resolveId(AuditEntityType.CATEGORY, "4")).contains(4L);
+    void resolveId_label_findsTheStoredId() {
+        when(categoryRepository.findByUid("cat-4"))
+                .thenReturn(Optional.of(Category.builder().idCategory(4L).build()));
 
+        assertThat(auditEntityRefs.resolveId(AuditEntityType.CATEGORY, "cat-4")).contains(4L);
         verify(taskRepository, never()).findByUid(any());
     }
 
     @Test
-    void resolveId_idAddressedTypeGivenAUid_isEmptyRatherThanThrowing() {
-        // A caller can send anything; an unparseable reference is a feed with nothing in it.
-        assertThat(auditEntityRefs.resolveId(AuditEntityType.TAG, "not-a-number")).isEmpty();
+    void resolveId_typeThisVersionDoesNotKnow_isEmpty() {
+        // Every type the trail carries is uid-addressed now, so there is nothing sensible to make
+        // of a reference under an unknown one - and a caller can send anything.
+        assertThat(auditEntityRefs.resolveId("WHATEVER", "4")).isEmpty();
     }
 
     @Test

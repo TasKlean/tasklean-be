@@ -1,7 +1,7 @@
 {
   "openapi" : "3.1.0",
   "info" : {
-    "description" : "Household task management API.\n\nConventions callers need:\n- Every response is the envelope `{ success, message, data }`.\n- `user`, `group` and `task` are addressed by opaque `uid`; every other resource by numeric `id`.\n- Timestamps are UTC with no zone suffix — parse as UTC, convert for display.\n- Actors are derived from the token; never send a user or member id to identify the caller.\n- Errors: 400 validation, 401 unauthenticated, 403 forbidden, 404 not found, 409 duplicate or violated business rule, 429 rate limited (see `Retry-After`).\n- Role requirements are stated per operation and are not modelled in this spec.\n",
+    "description" : "Household task management API.\n\nConventions callers need:\n- Every response is the envelope `{ success, message, data }`.\n- Resources are addressed by an opaque `uid` - a household, a person, their membership, a chore, a category, a tag and an upload alike; a chore's history entry, a device and a notification by numeric `id`.\n- Timestamps are UTC with no zone suffix — parse as UTC, convert for display.\n- Actors are derived from the token; never send a user or member id to identify the caller.\n- Errors: 400 validation, 401 unauthenticated, 403 forbidden, 404 not found, 409 duplicate or violated business rule, 429 rate limited (see `Retry-After`).\n- Role requirements are stated per operation and are not modelled in this spec.\n",
     "title" : "TasKlean API",
     "version" : "0.0.1-SNAPSHOT"
   },
@@ -15,9 +15,6 @@
   "tags" : [ {
     "description" : "The caller's own notification settings: which channels deliver which notification type.",
     "name" : "Notification settings"
-  }, {
-    "description" : "Immutable records of a task being completed, with optional photo proof.",
-    "name" : "Task completions"
   }, {
     "description" : "The caller's own account security: change/set password, connected accounts (Google), and deactivation.",
     "name" : "Account"
@@ -45,6 +42,9 @@
   }, {
     "description" : "Group-scoped task categories.",
     "name" : "Categories"
+  }, {
+    "description" : "Individual entries in a chore's history",
+    "name" : "Task history"
   }, {
     "description" : "Chores within a household.",
     "name" : "Tasks"
@@ -1227,61 +1227,18 @@
       }
     },
     "/api/categories" : {
-      "get" : {
-        "description" : "Lists a group's active categories.",
-        "operationId" : "getCategoriesByGroup",
-        "parameters" : [ {
-          "description" : "the group id",
-          "in" : "query",
-          "name" : "groupId",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListCategoryResponse"
-                }
-              }
-            },
-            "description" : "<code>200 OK</code> with the categories"
-          },
-          "400" : {
-            "$ref" : "#/components/responses/BadRequest"
-          },
-          "401" : {
-            "$ref" : "#/components/responses/Unauthorized"
-          },
-          "403" : {
-            "$ref" : "#/components/responses/Forbidden"
-          },
-          "429" : {
-            "$ref" : "#/components/responses/TooManyRequests"
-          },
-          "500" : {
-            "$ref" : "#/components/responses/InternalServerError"
-          }
-        },
-        "summary" : "Lists a group's active categories.",
-        "tags" : [ "Categories" ]
-      },
       "post" : {
-        "description" : "Creates a category.",
+        "description" : "Creates a category in a household the caller administers.",
         "operationId" : "createCategory",
         "requestBody" : {
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/CategoryRequest"
+                "$ref" : "#/components/schemas/CategoryCreateRequest"
               }
             }
           },
-          "description" : "the category details (name, color, icon, group)",
+          "description" : "the category's details and the household it belongs to",
           "required" : true
         },
         "responses" : {
@@ -1311,22 +1268,21 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Creates a category.",
+        "summary" : "Creates a category in a household the caller administers.",
         "tags" : [ "Categories" ]
       }
     },
-    "/api/categories/{id}" : {
+    "/api/categories/{uid}" : {
       "delete" : {
-        "description" : "Soft-deletes a category.",
+        "description" : "Soft-deletes a category no task is filed under.",
         "operationId" : "deleteCategory",
         "parameters" : [ {
-          "description" : "the category id",
+          "description" : "the category's public UID",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -1356,20 +1312,19 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Soft-deletes a category.",
+        "summary" : "Soft-deletes a category no task is filed under.",
         "tags" : [ "Categories" ]
       },
       "get" : {
-        "description" : "Fetches a category by id.",
+        "description" : "Fetches a category by UID.",
         "operationId" : "getCategory",
         "parameters" : [ {
-          "description" : "the category id",
+          "description" : "the category's public UID",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -1399,31 +1354,30 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Fetches a category by id.",
+        "summary" : "Fetches a category by UID.",
         "tags" : [ "Categories" ]
       },
       "put" : {
         "description" : "Updates a category.",
         "operationId" : "updateCategory",
         "parameters" : [ {
-          "description" : "the category id",
+          "description" : "the category's public UID",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/CategoryRequest"
+                "$ref" : "#/components/schemas/CategoryUpdateRequest"
               }
             }
           },
-          "description" : "the new category details",
+          "description" : "the new details",
           "required" : true
         },
         "responses" : {
@@ -1563,18 +1517,17 @@
         "tags" : [ "Devices" ]
       }
     },
-    "/api/devices/{id}" : {
+    "/api/devices/{uid}" : {
       "delete" : {
         "description" : "Removes one of the caller's devices (soft-delete) and revokes any session on it.",
         "operationId" : "removeDevice",
         "parameters" : [ {
-          "description" : "the device id",
+          "description" : "the device's uid",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -1611,13 +1564,12 @@
         "description" : "Renames one of the caller's devices.",
         "operationId" : "renameDevice",
         "parameters" : [ {
-          "description" : "the device id",
+          "description" : "the device's uid",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "requestBody" : {
@@ -1662,18 +1614,17 @@
         "tags" : [ "Devices" ]
       }
     },
-    "/api/devices/{id}/logout" : {
+    "/api/devices/{uid}/logout" : {
       "post" : {
         "description" : "Logs out a single device by revoking its session; the device stays listed, without a live\n session.",
         "operationId" : "logoutDevice",
         "parameters" : [ {
-          "description" : "the device id",
+          "description" : "the device's uid",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -1709,7 +1660,7 @@
     },
     "/api/group-members" : {
       "post" : {
-        "description" : "Adds a user to a group directly. This is platform tooling: a household admin invites people\n by sharing the group's invite code, which is the only route that asks for the joiner's consent.",
+        "description" : "Adds a user to a group directly. This is platform tooling: a household admin invites people\n by sharing the group's invite code, which is the only route that asks for the joiner's consent.\n Somebody who previously left or was removed is readmitted on their original membership, with\n the role given here; only a current member is refused. A closed account cannot be added.",
         "operationId" : "addMember",
         "requestBody" : {
           "content" : {
@@ -2222,6 +2173,59 @@
         "tags" : [ "Groups" ]
       }
     },
+    "/api/groups/{uid}/categories" : {
+      "get" : {
+        "description" : "Lists a household's categories, ordered by name. By default the live ones; <code>status</code>\n also reaches the deleted ones, since a category is deactivated rather than removed and its\n name is what labels an audit entry about it.",
+        "operationId" : "getCategories",
+        "parameters" : [ {
+          "description" : "the group's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Which categories to return. Omitted, the household's live ones - <code>ALL</code> also returns\n the deleted ones, which is how a client names a category on an audit entry after it is gone.",
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "DELETED", "ALL" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListCategoryResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the household's categories"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Lists a household's categories, ordered by name.",
+        "tags" : [ "Groups" ]
+      }
+    },
     "/api/groups/{uid}/invite-code" : {
       "post" : {
         "description" : "Issues a new invite code for a group, invalidating the previous one. Not idempotent — each\n call produces a different code.",
@@ -2316,6 +2320,339 @@
           }
         },
         "summary" : "Lists a group's members, each with the user behind the membership.",
+        "tags" : [ "Groups" ]
+      }
+    },
+    "/api/groups/{uid}/tags" : {
+      "get" : {
+        "description" : "Lists a household's tags, ordered by name and optionally narrowed by a search - this is\n what the frontend suggests from as a member types a label.",
+        "operationId" : "getTags",
+        "parameters" : [ {
+          "description" : "the group's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Matched case-insensitively anywhere in a tag's name. Omitted, the whole list comes back.",
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Which tags to return. Omitted, the household's live ones - <code>ALL</code> also returns the\n deleted ones, which is how a client names a tag on an audit entry after it is gone.",
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "DELETED", "ALL" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListTagResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the matching tags"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Lists a household's tags, ordered by name and optionally narrowed by a search - this is\n what the frontend suggests from as a member types a label.",
+        "tags" : [ "Groups" ]
+      }
+    },
+    "/api/groups/{uid}/task-names" : {
+      "get" : {
+        "description" : "Lists a household's chores by name, deleted ones included - the picker that filters the\n household's activity trail, where a chore that is gone still has entries pointing at it.",
+        "operationId" : "getTaskNames",
+        "parameters" : [ {
+          "description" : "the group's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Matched case-insensitively anywhere in a chore's name. Omitted, the first names come back.",
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListTaskNameResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the matching chores by name"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Lists a household's chores by name, deleted ones included - the picker that filters the\n household's activity trail, where a chore that is gone still has entries pointing at it.",
+        "tags" : [ "Groups" ]
+      }
+    },
+    "/api/groups/{uid}/task-stats" : {
+      "get" : {
+        "description" : "Returns who did how much of the housework over a window - the share. Lists the active roster,\n so a member who did nothing appears at zero rather than dropping off.",
+        "operationId" : "getTaskStats",
+        "parameters" : [ {
+          "description" : "the group's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Counts only rounds done from this instant, inclusive. Needs a zone offset\n (<code>2026-11-01T00:00:00+01:00</code>): rounds are stored in UTC, so a bare local time would\n shift the window by the caller's own offset without failing.\n\n <p>Omitted together with <code>dateTo</code>, the window is the current UTC week.",
+          "in" : "query",
+          "name" : "dateFrom",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "description" : "Counts only rounds done before this instant, exclusive - to cover a whole day, name the start\n of the next one. Same format as <code>dateFrom</code>.",
+          "in" : "query",
+          "name" : "dateTo",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseTaskStatsResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with one row per member and the window that was used"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Returns who did how much of the housework over a window - the share.",
+        "tags" : [ "Groups" ]
+      }
+    },
+    "/api/groups/{uid}/tasks" : {
+      "get" : {
+        "description" : "Returns one page of a household's task board - its chores, narrowed and ordered by the\n query, with the totals a client needs to render page controls.",
+        "operationId" : "getTasks",
+        "parameters" : [ {
+          "description" : "the group's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Which page to return, counting from zero.",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "minimum" : 0
+          }
+        }, {
+          "description" : "How many tasks per page.",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "The states to keep, repeatable. Naming none is the open ones — the board is a to-do list.",
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED", "ARCHIVED" ]
+            }
+          }
+        }, {
+          "description" : "The membership uid of whoever the chores are for. Refused together with <code>unassigned</code>.",
+          "in" : "query",
+          "name" : "assignedToUid",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "True for the household pool — the chores nobody has taken.",
+          "in" : "query",
+          "name" : "unassigned",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "description" : "Keeps the tasks filed under this category. A task with none is not one of them.",
+          "in" : "query",
+          "name" : "categoryUid",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Keeps the tasks carrying this tag. A deleted tag matches nothing.",
+          "in" : "query",
+          "name" : "tagUid",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The priorities to keep, repeatable. Naming none keeps them all.",
+          "in" : "query",
+          "name" : "priority",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "HIGH", "MEDIUM", "LOW" ]
+            }
+          }
+        }, {
+          "description" : "True for the chores past their due date, false for the ones that are not.",
+          "in" : "query",
+          "name" : "overdue",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "description" : "Matched case-insensitively against a task's name.",
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The ordering to apply. Omitted, the soonest due comes first.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "DUE_ASC", "DUE_DESC", "PRIORITY_HIGH_FIRST", "CREATED_DESC", "NAME_ASC" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseTaskBoardPage"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the matching page"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Returns one page of a household's task board - its chores, narrowed and ordered by the\n query, with the totals a client needs to render page controls.",
         "tags" : [ "Groups" ]
       }
     },
@@ -2634,61 +2971,18 @@
       }
     },
     "/api/tags" : {
-      "get" : {
-        "description" : "Lists a group's active tags.",
-        "operationId" : "getTagsByGroup",
-        "parameters" : [ {
-          "description" : "the group id",
-          "in" : "query",
-          "name" : "groupId",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListTagResponse"
-                }
-              }
-            },
-            "description" : "<code>200 OK</code> with the tags"
-          },
-          "400" : {
-            "$ref" : "#/components/responses/BadRequest"
-          },
-          "401" : {
-            "$ref" : "#/components/responses/Unauthorized"
-          },
-          "403" : {
-            "$ref" : "#/components/responses/Forbidden"
-          },
-          "429" : {
-            "$ref" : "#/components/responses/TooManyRequests"
-          },
-          "500" : {
-            "$ref" : "#/components/responses/InternalServerError"
-          }
-        },
-        "summary" : "Lists a group's active tags.",
-        "tags" : [ "Tags" ]
-      },
       "post" : {
-        "description" : "Creates a tag.",
+        "description" : "Creates a tag in a household the caller belongs to, or brings back the deleted one that\n already holds the name.",
         "operationId" : "createTag",
         "requestBody" : {
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/TagRequest"
+                "$ref" : "#/components/schemas/TagCreateRequest"
               }
             }
           },
-          "description" : "the tag details (name, color, group)",
+          "description" : "the tag's details and the household it belongs to",
           "required" : true
         },
         "responses" : {
@@ -2718,22 +3012,21 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Creates a tag.",
+        "summary" : "Creates a tag in a household the caller belongs to, or brings back the deleted one that\n already holds the name.",
         "tags" : [ "Tags" ]
       }
     },
-    "/api/tags/{id}" : {
+    "/api/tags/{uid}" : {
       "delete" : {
         "description" : "Soft-deletes a tag.",
         "operationId" : "deleteTag",
         "parameters" : [ {
-          "description" : "the tag id",
+          "description" : "the tag's public UID",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -2767,16 +3060,15 @@
         "tags" : [ "Tags" ]
       },
       "get" : {
-        "description" : "Fetches a tag by id.",
+        "description" : "Fetches a tag by UID.",
         "operationId" : "getTag",
         "parameters" : [ {
-          "description" : "the tag id",
+          "description" : "the tag's public UID",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -2806,31 +3098,30 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Fetches a tag by id.",
+        "summary" : "Fetches a tag by UID.",
         "tags" : [ "Tags" ]
       },
       "put" : {
-        "description" : "Updates a tag.",
+        "description" : "Updates a tag - its color for any member of the household, its name for the admin.",
         "operationId" : "updateTag",
         "parameters" : [ {
-          "description" : "the tag id",
+          "description" : "the tag's public UID",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/TagRequest"
+                "$ref" : "#/components/schemas/TagUpdateRequest"
               }
             }
           },
-          "description" : "the new tag details",
+          "description" : "the new details",
           "required" : true
         },
         "responses" : {
@@ -2860,68 +3151,23 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Updates a tag.",
+        "summary" : "Updates a tag - its color for any member of the household, its name for the admin.",
         "tags" : [ "Tags" ]
       }
     },
-    "/api/task-completions" : {
-      "get" : {
-        "description" : "Lists a task's completion history, newest first.",
-        "operationId" : "getCompletionsByTask",
+    "/api/task-completions/{uid}" : {
+      "delete" : {
+        "description" : "Takes an entry back, putting the chore's schedule where it was before it. Whoever the entry\n is attributed to may, as may the household's admin; only the newest entry can be undone.",
+        "operationId" : "undoCompletion",
         "parameters" : [ {
-          "description" : "the task id",
-          "in" : "query",
-          "name" : "taskId",
+          "description" : "the entry's uid",
+          "in" : "path",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListTaskCompletionResponse"
-                }
-              }
-            },
-            "description" : "<code>200 OK</code> with the completions"
-          },
-          "400" : {
-            "$ref" : "#/components/responses/BadRequest"
-          },
-          "401" : {
-            "$ref" : "#/components/responses/Unauthorized"
-          },
-          "403" : {
-            "$ref" : "#/components/responses/Forbidden"
-          },
-          "429" : {
-            "$ref" : "#/components/responses/TooManyRequests"
-          },
-          "500" : {
-            "$ref" : "#/components/responses/InternalServerError"
-          }
-        },
-        "summary" : "Lists a task's completion history, newest first.",
-        "tags" : [ "Task completions" ]
-      },
-      "post" : {
-        "description" : "Records a task completion.",
-        "operationId" : "createCompletion",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/TaskCompletionRequest"
-              }
-            }
-          },
-          "description" : "the completion details (task, member, optional photo/note)",
-          "required" : true
-        },
         "responses" : {
           "200" : {
             "content" : {
@@ -2931,7 +3177,7 @@
                 }
               }
             },
-            "description" : "<code>201 Created</code> with the recorded completion"
+            "description" : "<code>200 OK</code> with the entry and the chore's restored state"
           },
           "400" : {
             "$ref" : "#/components/responses/BadRequest"
@@ -2949,22 +3195,19 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Records a task completion.",
-        "tags" : [ "Task completions" ]
-      }
-    },
-    "/api/task-completions/member/{groupMemberId}" : {
+        "summary" : "Takes an entry back, putting the chore's schedule where it was before it.",
+        "tags" : [ "Task history" ]
+      },
       "get" : {
-        "description" : "Lists the completions recorded by a group member, newest first.",
-        "operationId" : "getCompletionsByMember",
+        "description" : "Returns one entry from a chore's history. Any member of the household may read it.",
+        "operationId" : "getCompletion",
         "parameters" : [ {
-          "description" : "the group member id",
+          "description" : "the entry's uid",
           "in" : "path",
-          "name" : "groupMemberId",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -2972,11 +3215,11 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListTaskCompletionResponse"
+                  "$ref" : "#/components/schemas/ApiResponseTaskCompletionResponse"
                 }
               }
             },
-            "description" : "<code>200 OK</code> with the completions"
+            "description" : "<code>200 OK</code> with the entry"
           },
           "400" : {
             "$ref" : "#/components/responses/BadRequest"
@@ -2994,66 +3237,23 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Lists the completions recorded by a group member, newest first.",
-        "tags" : [ "Task completions" ]
+        "summary" : "Returns one entry from a chore's history.",
+        "tags" : [ "Task history" ]
       }
     },
     "/api/tasks" : {
-      "get" : {
-        "description" : "Lists a group's active tasks.",
-        "operationId" : "getTasksByGroup",
-        "parameters" : [ {
-          "description" : "the group id",
-          "in" : "query",
-          "name" : "groupId",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListTaskResponse"
-                }
-              }
-            },
-            "description" : "<code>200 OK</code> with the tasks"
-          },
-          "400" : {
-            "$ref" : "#/components/responses/BadRequest"
-          },
-          "401" : {
-            "$ref" : "#/components/responses/Unauthorized"
-          },
-          "403" : {
-            "$ref" : "#/components/responses/Forbidden"
-          },
-          "429" : {
-            "$ref" : "#/components/responses/TooManyRequests"
-          },
-          "500" : {
-            "$ref" : "#/components/responses/InternalServerError"
-          }
-        },
-        "summary" : "Lists a group's active tasks.",
-        "tags" : [ "Tasks" ]
-      },
       "post" : {
-        "description" : "Creates a task.",
+        "description" : "Creates a task in a household the caller belongs to. The author is the caller.",
         "operationId" : "createTask",
         "requestBody" : {
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/TaskRequest"
+                "$ref" : "#/components/schemas/TaskCreateRequest"
               }
             }
           },
-          "description" : "the task details",
+          "description" : "the task's details and the household it belongs to",
           "required" : true
         },
         "responses" : {
@@ -3083,7 +3283,7 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Creates a task.",
+        "summary" : "Creates a task in a household the caller belongs to.",
         "tags" : [ "Tasks" ]
       }
     },
@@ -3173,7 +3373,7 @@
         "tags" : [ "Tasks" ]
       },
       "put" : {
-        "description" : "Updates a task.",
+        "description" : "Updates a task's details.",
         "operationId" : "updateTask",
         "parameters" : [ {
           "description" : "the task's public UID",
@@ -3188,11 +3388,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/TaskRequest"
+                "$ref" : "#/components/schemas/TaskUpdateRequest"
               }
             }
           },
-          "description" : "the new task details",
+          "description" : "the new details",
           "required" : true
         },
         "responses" : {
@@ -3222,7 +3422,324 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Updates a task.",
+        "summary" : "Updates a task's details.",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/tasks/{uid}/archive" : {
+      "post" : {
+        "description" : "Retires a task the household has stopped doing, keeping its history.",
+        "operationId" : "archiveTask",
+        "parameters" : [ {
+          "description" : "the task's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseTaskResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the archived task"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Retires a task the household has stopped doing, keeping its history.",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/tasks/{uid}/assignee" : {
+      "put" : {
+        "description" : "Hands a chore to a member of its household, or releases it when no member is named. The\n author or a group admin, not any member: deciding who does a chore is not the same as doing\n it, and a PUT so that releasing it is the same call with nothing in it.",
+        "operationId" : "assignTask",
+        "parameters" : [ {
+          "description" : "the task's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AssignTaskRequest"
+              }
+            }
+          },
+          "description" : "who to assign it to, or nothing to release it",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseTaskResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the task and its new assignee"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Hands a chore to a member of its household, or releases it when no member is named.",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/tasks/{uid}/claim" : {
+      "post" : {
+        "description" : "Takes an unassigned chore. Any member may, since volunteering needs no right over the task.",
+        "operationId" : "claimTask",
+        "parameters" : [ {
+          "description" : "the task's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseTaskResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the task, now the caller's"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Takes an unassigned chore.",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/tasks/{uid}/complete" : {
+      "post" : {
+        "description" : "Records a chore as done. Membership is the coarse right, which is all an expression can\n state: whether this chore is the caller's to do depends on who it is assigned to, so\n <code>TaskCompletionService</code> refuses somebody else's. An unassigned one is claimed here.",
+        "operationId" : "completeTask",
+        "parameters" : [ {
+          "description" : "the task's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CompleteTaskRequest"
+              }
+            }
+          },
+          "description" : "the note and, optionally, how long it really took",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseTaskCompletionResponse"
+                }
+              }
+            },
+            "description" : "<code>201 Created</code> with the entry recorded and the chore's new state"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Records a chore as done.",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/tasks/{uid}/completions" : {
+      "get" : {
+        "description" : "Returns a page of a chore's history, most recently due first. Any member of the household.",
+        "operationId" : "getTaskHistory",
+        "parameters" : [ {
+          "description" : "the task's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Opaque, from the previous page's <code>nextCursor</code>. Absent for the first page.",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 128,
+            "minLength" : 0
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseTaskHistoryPage"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the page"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Returns a page of a chore's history, most recently due first.",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/tasks/{uid}/skip" : {
+      "post" : {
+        "description" : "Records a chore as skipped - this round happened and nobody did it. Same rights as doing it.",
+        "operationId" : "skipTask",
+        "parameters" : [ {
+          "description" : "the task's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SkipTaskRequest"
+              }
+            }
+          },
+          "description" : "the note saying why",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseTaskCompletionResponse"
+                }
+              }
+            },
+            "description" : "<code>201 Created</code> with the entry recorded and the chore's new state"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Records a chore as skipped - this round happened and nobody did it.",
         "tags" : [ "Tasks" ]
       }
     },
@@ -3999,7 +4516,7 @@
           }
         }
       },
-      "ApiResponseListTaskCompletionResponse" : {
+      "ApiResponseListTaskNameResponse" : {
         "type" : "object",
         "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
         "properties" : {
@@ -4009,28 +4526,7 @@
           "data" : {
             "type" : "array",
             "items" : {
-              "$ref" : "#/components/schemas/TaskCompletionResponse"
-            }
-          },
-          "message" : {
-            "type" : "string"
-          },
-          "success" : {
-            "type" : "boolean"
-          }
-        }
-      },
-      "ApiResponseListTaskResponse" : {
-        "type" : "object",
-        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
-        "properties" : {
-          "code" : {
-            "type" : "string"
-          },
-          "data" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/TaskResponse"
+              "$ref" : "#/components/schemas/TaskNameResponse"
             }
           },
           "message" : {
@@ -4207,6 +4703,24 @@
           }
         }
       },
+      "ApiResponseTaskBoardPage" : {
+        "type" : "object",
+        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/TaskBoardPage"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "ApiResponseTaskCompletionResponse" : {
         "type" : "object",
         "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
@@ -4225,6 +4739,24 @@
           }
         }
       },
+      "ApiResponseTaskHistoryPage" : {
+        "type" : "object",
+        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/TaskHistoryPage"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "ApiResponseTaskResponse" : {
         "type" : "object",
         "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
@@ -4234,6 +4766,24 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/TaskResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "ApiResponseTaskStatsResponse" : {
+        "type" : "object",
+        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/TaskStatsResponse"
           },
           "message" : {
             "type" : "string"
@@ -4367,10 +4917,24 @@
           }
         }
       },
+      "AssignTaskRequest" : {
+        "type" : "object",
+        "properties" : {
+          "memberUid" : {
+            "type" : "string",
+            "description" : "Who the chore is for, by membership UID. Absent or null releases it back to the household\n pool, which is the only way to put a chore down without giving it to somebody else.",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }
+      },
       "AuditEntityResponse" : {
         "type" : "object",
-        "description" : "What an audit entry is about: the entity's type, and the identifier the API addresses it by.",
+        "description" : "What an audit entry is about: the entity's type, the identifier the API addresses it by, and its\n name where the entry's own message already carries it.",
         "properties" : {
+          "name" : {
+            "type" : "string"
+          },
           "ref" : {
             "type" : "string"
           },
@@ -4481,25 +5045,34 @@
           }
         }
       },
-      "CategoryRequest" : {
+      "CategoryCreateRequest" : {
         "type" : "object",
+        "description" : "A new category. Everything editable comes from {@link CategoryUpdateRequest CategoryUpdateRequest}; this adds the\n household it belongs to, which is the one thing a later edit cannot change.",
         "properties" : {
           "color" : {
-            "type" : "string"
+            "type" : "string",
+            "description" : "A `#RRGGBB` hex code. The column holds seven characters, so nothing else fits.",
+            "maxLength" : 7,
+            "minLength" : 0,
+            "pattern" : "^#[0-9a-fA-F]{6}$"
           },
-          "groupId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "groupUid" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 1
           },
           "icon" : {
-            "type" : "string"
+            "type" : "string",
+            "maxLength" : 50,
+            "minLength" : 0
           },
           "name" : {
             "type" : "string",
+            "maxLength" : 100,
             "minLength" : 1
           }
         },
-        "required" : [ "groupId", "name" ]
+        "required" : [ "groupUid", "name" ]
       },
       "CategoryResponse" : {
         "type" : "object",
@@ -4515,24 +5088,46 @@
             "type" : "string",
             "format" : "date-time"
           },
-          "groupId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "groupUid" : {
+            "type" : "string"
           },
           "icon" : {
             "type" : "string"
-          },
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
           },
           "isActive" : {
             "type" : "boolean"
           },
           "name" : {
             "type" : "string"
+          },
+          "uid" : {
+            "type" : "string"
           }
         }
+      },
+      "CategoryUpdateRequest" : {
+        "type" : "object",
+        "description" : "The editable state of a category. Carries no household: a category cannot move between them,\n and one that could would take every task classified by it along.",
+        "properties" : {
+          "color" : {
+            "type" : "string",
+            "description" : "A `#RRGGBB` hex code. The column holds seven characters, so nothing else fits.",
+            "maxLength" : 7,
+            "minLength" : 0,
+            "pattern" : "^#[0-9a-fA-F]{6}$"
+          },
+          "icon" : {
+            "type" : "string",
+            "maxLength" : 50,
+            "minLength" : 0
+          },
+          "name" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 1
+          }
+        },
+        "required" : [ "name" ]
       },
       "ChangePasswordRequest" : {
         "type" : "object",
@@ -4553,6 +5148,29 @@
           }
         },
         "required" : [ "currentPassword" ]
+      },
+      "CompleteTaskRequest" : {
+        "type" : "object",
+        "properties" : {
+          "minutes" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How long it actually took. Left out, the task's estimate is snapshotted instead, so the\n share is never silently zero for a chore nobody timed.",
+            "maximum" : 1440,
+            "minimum" : 1
+          },
+          "note" : {
+            "type" : "string",
+            "maxLength" : 1000,
+            "minLength" : 0
+          },
+          "photoUid" : {
+            "type" : "string",
+            "description" : "Proof the round was done, signed for this task. Required when the chore asks for proof,\n and refused as a 409 otherwise - a flag nothing enforces is not a rule.",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }
       },
       "ConnectedAccountsResponse" : {
         "type" : "object",
@@ -4630,15 +5248,8 @@
           "deviceName" : {
             "type" : "string"
           },
-          "deviceToken" : {
-            "type" : "string"
-          },
           "deviceType" : {
             "type" : "string"
-          },
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
           },
           "isActive" : {
             "type" : "boolean"
@@ -4650,9 +5261,8 @@
           "osVersion" : {
             "type" : "string"
           },
-          "userId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "uid" : {
+            "type" : "string"
           }
         }
       },
@@ -4814,6 +5424,10 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "myMemberUid" : {
+            "type" : "string",
+            "description" : "The caller's own membership uid in this household, null when they are not a member - what\n the task board filters by and what an assignee is set to."
+          },
           "myRole" : {
             "type" : "string",
             "enum" : [ "GROUP_ADMIN", "GROUP_MEMBER" ]
@@ -4856,6 +5470,50 @@
         },
         "required" : [ "email", "password" ]
       },
+      "MemberShareResponse" : {
+        "type" : "object",
+        "properties" : {
+          "former" : {
+            "type" : "boolean",
+            "description" : "Whether the membership has ended. A former member appears only when they did work in the\n window, so the rows still sum to the total; they are never listed at zero."
+          },
+          "member" : {
+            "$ref" : "#/components/schemas/MemberSummaryResponse",
+            "description" : "Who did the work, keyed by their membership - which is what the board's filter takes."
+          },
+          "minutes" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "Minutes of work done in the window. Zero for a member who did none."
+          },
+          "roundsDone" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "How many rounds they completed in the window."
+          }
+        }
+      },
+      "MemberSummaryResponse" : {
+        "type" : "object",
+        "description" : "A person as seen inside a household, keyed by their membership — which is what every write in a\n group scope takes, so what a client reads off a task can be sent straight back.\n\n <p>Deliberately carries no user uid. A member cannot read another account\n (<code>GET /api/users/{uid</code>} is admin-or-self) and no group-scoped write accepts one, so\n publishing a globally stable id would only let anyone sharing a household correlate the same\n person across all of them.",
+        "properties" : {
+          "lastName" : {
+            "type" : "string"
+          },
+          "memberUid" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "photoUid" : {
+            "type" : "string"
+          },
+          "photoUrl" : {
+            "type" : "string"
+          }
+        }
+      },
       "MyDeviceResponse" : {
         "type" : "object",
         "properties" : {
@@ -4878,10 +5536,6 @@
           "deviceType" : {
             "type" : "string"
           },
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
           "ipAddress" : {
             "type" : "string"
           },
@@ -4890,6 +5544,9 @@
             "format" : "date-time"
           },
           "osVersion" : {
+            "type" : "string"
+          },
+          "uid" : {
             "type" : "string"
           }
         }
@@ -4919,6 +5576,10 @@
           "memberCount" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "myMemberUid" : {
+            "type" : "string",
+            "description" : "The caller's own membership uid in this household - what the task board filters by and what\n an assignee is set to, so a client can answer \"mine\" without first reading the roster."
           },
           "myRole" : {
             "type" : "string",
@@ -5162,22 +5823,39 @@
           }
         }
       },
-      "TagRequest" : {
+      "SkipTaskRequest" : {
         "type" : "object",
         "properties" : {
+          "note" : {
+            "type" : "string",
+            "maxLength" : 1000,
+            "minLength" : 0
+          }
+        }
+      },
+      "TagCreateRequest" : {
+        "type" : "object",
+        "description" : "A new tag. Everything editable comes from {@link TagUpdateRequest TagUpdateRequest}; this adds the household it\n belongs to. Any member may create one — a tag is a label somebody found useful, not a setting.",
+        "properties" : {
           "color" : {
-            "type" : "string"
+            "type" : "string",
+            "description" : "A `#RRGGBB` hex code. The column holds seven characters, so nothing else fits.",
+            "maxLength" : 7,
+            "minLength" : 0,
+            "pattern" : "^#[0-9a-fA-F]{6}$"
           },
-          "groupId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "groupUid" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 1
           },
           "name" : {
             "type" : "string",
+            "maxLength" : 100,
             "minLength" : 1
           }
         },
-        "required" : [ "groupId", "name" ]
+        "required" : [ "groupUid", "name" ]
       },
       "TagResponse" : {
         "type" : "object",
@@ -5193,49 +5871,82 @@
             "type" : "string",
             "format" : "date-time"
           },
-          "groupId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
+          "groupUid" : {
+            "type" : "string"
           },
           "isActive" : {
             "type" : "boolean"
           },
           "name" : {
             "type" : "string"
+          },
+          "uid" : {
+            "type" : "string"
           }
         }
       },
-      "TaskCompletionRequest" : {
+      "TagUpdateRequest" : {
         "type" : "object",
+        "description" : "The editable state of a tag. Carries no household, for the same reason a category does not: a\n tag that could move between them would take every task labelled with it along.",
         "properties" : {
-          "completionNote" : {
-            "type" : "string"
+          "color" : {
+            "type" : "string",
+            "description" : "A `#RRGGBB` hex code. The column holds seven characters, so nothing else fits.",
+            "maxLength" : 7,
+            "minLength" : 0,
+            "pattern" : "^#[0-9a-fA-F]{6}$"
           },
-          "completionPhotoUrl" : {
-            "type" : "string"
-          },
-          "groupMemberId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "taskId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "name" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 1
           }
         },
-        "required" : [ "groupMemberId", "taskId" ]
+        "required" : [ "name" ]
+      },
+      "TaskBoardPage" : {
+        "type" : "object",
+        "description" : "One page of a household's task board. Its own shape rather than Spring's <code>Page</code>, whose JSON\n carries a dozen fields a client never reads and changes between Spring versions.",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "description" : "The tasks on this page, in the order asked for.",
+            "items" : {
+              "$ref" : "#/components/schemas/TaskResponse"
+            }
+          },
+          "page" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Which page this is, counting from zero."
+          },
+          "size" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many tasks a full page holds."
+          },
+          "totalPages" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many pages the filter yields in total. Zero when nothing matched."
+          },
+          "totalTasks" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "How many tasks match the filter across every page."
+          }
+        }
       },
       "TaskCompletionResponse" : {
         "type" : "object",
         "properties" : {
+          "attributedTo" : {
+            "$ref" : "#/components/schemas/MemberSummaryResponse"
+          },
           "completionNote" : {
             "type" : "string"
           },
-          "completionPhotoUrl" : {
+          "completionPhotoUid" : {
             "type" : "string"
           },
           "dateCompleted" : {
@@ -5246,92 +5957,168 @@
             "type" : "string",
             "format" : "date-time"
           },
-          "groupMemberId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "dueDate" : {
+            "type" : "string",
+            "format" : "date-time"
           },
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "taskId" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        }
-      },
-      "TaskRequest" : {
-        "type" : "object",
-        "properties" : {
-          "assignedToId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "categoryId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "createdById" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "description" : {
-            "type" : "string"
-          },
-          "estimatedTimeMinutes" : {
+          "minutes" : {
             "type" : "integer",
             "format" : "int32"
           },
-          "groupId" : {
+          "outcome" : {
+            "type" : "string",
+            "enum" : [ "DONE", "SKIPPED", "MISSED" ]
+          },
+          "taskName" : {
+            "type" : "string"
+          },
+          "taskNextDueDate" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "taskStatus" : {
+            "type" : "string",
+            "description" : "Where the task stands now that this instance is recorded. Carried on the action's own answer\n so a client need not re-read the task to redraw the card it just acted on.",
+            "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED", "ARCHIVED" ]
+          },
+          "taskUid" : {
+            "type" : "string",
+            "description" : "The chore this round belongs to."
+          },
+          "uid" : {
+            "type" : "string"
+          }
+        }
+      },
+      "TaskCreateRequest" : {
+        "type" : "object",
+        "description" : "A new task. Everything editable comes from {@link TaskUpdateRequest TaskUpdateRequest}; this adds the household it\n belongs to, which is the one thing a later edit cannot change. The author is taken from the\n caller's token, never from the request — a task that named its own creator could be attributed\n to anybody.",
+        "properties" : {
+          "assignedToUid" : {
+            "type" : "string",
+            "description" : "The membership uid of whoever it is for. Omitted, the task sits in the household's pool.",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "categoryUid" : {
+            "type" : "string",
+            "description" : "The uid of the category it is filed under. Omitted, the task is unclassified.",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "defaultAssigneeUid" : {
+            "type" : "string",
+            "description" : "The membership uid of whoever the chore normally belongs to. Every round hands it back to\n them; omitted, a finished round leaves the chore open to anybody again.",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "description" : {
+            "type" : "string",
+            "maxLength" : 2000,
+            "minLength" : 0
+          },
+          "estimatedTimeMinutes" : {
             "type" : "integer",
-            "format" : "int64"
+            "format" : "int32",
+            "maximum" : 1440,
+            "minimum" : 1
+          },
+          "groupUid" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 1
           },
           "name" : {
             "type" : "string",
+            "maxLength" : 255,
             "minLength" : 1
           },
           "nextDueDate" : {
             "type" : "string",
-            "format" : "date-time"
+            "format" : "date-time",
+            "description" : "When the task is next due. Required for a recurring task, since it is the schedule's only\n anchor — a weekly chore recurs on whichever day this falls on. Carries an offset so the\n stored UTC instant is the one the caller meant."
+          },
+          "photoUid" : {
+            "type" : "string",
+            "description" : "An uploaded picture of what \"done\" looks like, signed for this task's household.",
+            "maxLength" : 100,
+            "minLength" : 0
           },
           "priority" : {
             "type" : "string",
-            "minLength" : 1
-          },
-          "recurrencePattern" : {
-            "type" : "object",
-            "additionalProperties" : { }
+            "description" : "How much it matters. Omitted, the chore is simply not prioritised.",
+            "enum" : [ "HIGH", "MEDIUM", "LOW" ]
           },
           "recurrenceType" : {
-            "type" : "string"
+            "type" : "string",
+            "description" : "How often the task recurs. Omitted, it happens once.",
+            "enum" : [ "DAILY", "WEEKLY", "MONTHLY", "CUSTOM" ]
           },
           "requiresPhotoProof" : {
             "type" : "boolean"
           },
-          "status" : {
-            "type" : "string",
-            "minLength" : 1
-          },
-          "taskPhotoUrl" : {
-            "type" : "string"
+          "tagNames" : {
+            "type" : "array",
+            "description" : "The labels on the task, as a member types them. A name the household does not have yet\n becomes a new tag; one it already has is matched regardless of case, so the same label is\n never added twice. Absent, the task carries no tags — like every other field here, this is\n the task's whole state, not a change to part of it.",
+            "items" : {
+              "type" : "string",
+              "maxLength" : 100,
+              "minLength" : 1
+            },
+            "maxItems" : 5,
+            "minItems" : 0
           }
         },
-        "required" : [ "createdById", "groupId", "name", "priority", "status" ]
+        "required" : [ "groupUid", "name" ]
+      },
+      "TaskHistoryPage" : {
+        "type" : "object",
+        "description" : "One page of a task's history. Cursor-paged rather than page-numbered, unlike the board: a daily\n chore accumulates a row a day, and nothing about a history needs a page count.",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "description" : "The instances, most recently recorded first.",
+            "items" : {
+              "$ref" : "#/components/schemas/TaskCompletionResponse"
+            }
+          },
+          "nextCursor" : {
+            "type" : "string",
+            "description" : "Pass as <code>cursor</code> to get the next page. <code>null</code> means this page is the last."
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "How many instances this task has recorded in total, pages included."
+          }
+        }
+      },
+      "TaskNameResponse" : {
+        "type" : "object",
+        "properties" : {
+          "isActive" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "uid" : {
+            "type" : "string"
+          }
+        }
       },
       "TaskResponse" : {
         "type" : "object",
+        "description" : "A task as returned by the API. Carries the people behind its author and assignee rather than\n ids, so a client can render it without a second call. Its tags are passed in rather than read\n off the task: they live in their own join table, which a task entity deliberately knows\n nothing about.",
         "properties" : {
-          "assignedToId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "assignedTo" : {
+            "$ref" : "#/components/schemas/MemberSummaryResponse"
           },
-          "categoryId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "categoryUid" : {
+            "type" : "string"
           },
-          "createdById" : {
-            "type" : "integer",
-            "format" : "int64"
+          "createdBy" : {
+            "$ref" : "#/components/schemas/MemberSummaryResponse"
           },
           "dateCompleted" : {
             "type" : "string",
@@ -5345,6 +6132,10 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "defaultAssignee" : {
+            "$ref" : "#/components/schemas/MemberSummaryResponse",
+            "description" : "Whose chore it normally is; who gets it back when a round ends."
+          },
           "description" : {
             "type" : "string"
           },
@@ -5352,16 +6143,8 @@
             "type" : "integer",
             "format" : "int32"
           },
-          "groupId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "isActive" : {
-            "type" : "boolean"
+          "groupUid" : {
+            "type" : "string"
           },
           "name" : {
             "type" : "string"
@@ -5370,29 +6153,147 @@
             "type" : "string",
             "format" : "date-time"
           },
-          "priority" : {
+          "overdue" : {
+            "type" : "boolean",
+            "description" : "Derived, never stored: a stored flag is wrong from the due moment until something writes."
+          },
+          "photoUid" : {
             "type" : "string"
           },
-          "recurrencePattern" : {
-            "type" : "object",
-            "additionalProperties" : { }
+          "priority" : {
+            "type" : "string",
+            "enum" : [ "HIGH", "MEDIUM", "LOW" ]
           },
           "recurrenceType" : {
-            "type" : "string"
+            "type" : "string",
+            "enum" : [ "DAILY", "WEEKLY", "MONTHLY", "CUSTOM" ]
           },
           "requiresPhotoProof" : {
             "type" : "boolean"
           },
           "status" : {
-            "type" : "string"
+            "type" : "string",
+            "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED", "ARCHIVED" ]
           },
-          "taskPhotoUrl" : {
-            "type" : "string"
+          "tags" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TagResponse"
+            }
           },
           "uid" : {
             "type" : "string"
           }
         }
+      },
+      "TaskStatsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "from" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "The window actually used, in UTC - the caller's range, or the current week by default."
+          },
+          "groupUid" : {
+            "type" : "string"
+          },
+          "members" : {
+            "type" : "array",
+            "description" : "Every active member, plus any former one with work in the window. Busiest first.",
+            "items" : {
+              "$ref" : "#/components/schemas/MemberShareResponse"
+            }
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "totalMinutes" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The sum of the rows, so a share of the total needs no second call."
+          },
+          "totalRounds" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "TaskUpdateRequest" : {
+        "type" : "object",
+        "description" : "The editable state of a task. Carries neither its group nor its author, because an edit can\n change neither, and no status — completing and archiving are their own operations.",
+        "properties" : {
+          "assignedToUid" : {
+            "type" : "string",
+            "description" : "The membership uid of whoever it is for. Omitted, the task sits in the household's pool.",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "categoryUid" : {
+            "type" : "string",
+            "description" : "The uid of the category it is filed under. Omitted, the task is unclassified.",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "defaultAssigneeUid" : {
+            "type" : "string",
+            "description" : "The membership uid of whoever the chore normally belongs to. Every round hands it back to\n them; omitted, a finished round leaves the chore open to anybody again.",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "description" : {
+            "type" : "string",
+            "maxLength" : 2000,
+            "minLength" : 0
+          },
+          "estimatedTimeMinutes" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 1440,
+            "minimum" : 1
+          },
+          "name" : {
+            "type" : "string",
+            "maxLength" : 255,
+            "minLength" : 1
+          },
+          "nextDueDate" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the task is next due. Required for a recurring task, since it is the schedule's only\n anchor — a weekly chore recurs on whichever day this falls on. Carries an offset so the\n stored UTC instant is the one the caller meant."
+          },
+          "photoUid" : {
+            "type" : "string",
+            "description" : "An uploaded picture of what \"done\" looks like, signed for this task's household.",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "priority" : {
+            "type" : "string",
+            "description" : "How much it matters. Omitted, the chore is simply not prioritised.",
+            "enum" : [ "HIGH", "MEDIUM", "LOW" ]
+          },
+          "recurrenceType" : {
+            "type" : "string",
+            "description" : "How often the task recurs. Omitted, it happens once.",
+            "enum" : [ "DAILY", "WEEKLY", "MONTHLY", "CUSTOM" ]
+          },
+          "requiresPhotoProof" : {
+            "type" : "boolean"
+          },
+          "tagNames" : {
+            "type" : "array",
+            "description" : "The labels on the task, as a member types them. A name the household does not have yet\n becomes a new tag; one it already has is matched regardless of case, so the same label is\n never added twice. Absent, the task carries no tags — like every other field here, this is\n the task's whole state, not a change to part of it.",
+            "items" : {
+              "type" : "string",
+              "maxLength" : 100,
+              "minLength" : 1
+            },
+            "maxItems" : 5,
+            "minItems" : 0
+          }
+        },
+        "required" : [ "name" ]
       },
       "TwoFactorConfirmRequest" : {
         "type" : "object",
@@ -5523,7 +6424,7 @@
           "purpose" : {
             "type" : "string",
             "description" : "What the image is for; it decides who may ask for the upload.",
-            "enum" : [ "GROUP_PHOTO", "USER_PHOTO" ]
+            "enum" : [ "GROUP_PHOTO", "USER_PHOTO", "TASK_PHOTO", "COMPLETION_PHOTO" ]
           },
           "sizeBytes" : {
             "type" : "integer",

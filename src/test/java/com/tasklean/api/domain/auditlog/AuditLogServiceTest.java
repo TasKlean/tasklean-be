@@ -1,9 +1,11 @@
 package com.tasklean.api.domain.auditlog;
 
 import com.tasklean.api.auth.jwt.AuthPrincipal;
+import com.tasklean.api.common.KeysetCursor;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.auditlog.dto.AuditLogPage;
 import com.tasklean.api.domain.auditlog.dto.AuditLogQueryRequest;
+import com.tasklean.api.domain.auditlog.dto.AuditEntityRef;
 import com.tasklean.api.domain.auditlog.dto.AuditLogResponse;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.group.GroupRepository;
@@ -61,7 +63,7 @@ class AuditLogServiceTest {
     private AuditLogFilter auditLogFilter;
 
     @Mock
-    private AuditLogCursor auditLogCursor;
+    private KeysetCursor keysetCursor;
 
     @Mock
     private GroupRepository groupRepository;
@@ -226,7 +228,8 @@ class AuditLogServiceTest {
         groupExists();
         whenFeedHolds(List.of(entry));
         when(auditEntityRefs.resolve(List.of(entry)))
-                .thenReturn(Map.of(new AuditEntityRefs.EntityKey(AuditEntityType.TASK, 42L), "tsk-9"));
+                .thenReturn(Map.of(new AuditEntityRefs.EntityKey(AuditEntityType.TASK, 42L),
+                        new AuditEntityRef("tsk-9", "Dishes")));
 
         AuditLogResponse response = auditLogService.getGroupLogs(GROUP_UID, caller(), query(20))
                 .getItems().getFirst();
@@ -235,6 +238,9 @@ class AuditLogServiceTest {
         assertThat(response.getUid()).isEqualTo("aud-1");
         assertThat(response.getEntity().getType()).isEqualTo(AuditEntityType.TASK);
         assertThat(response.getEntity().getRef()).isEqualTo("tsk-9");
+        // The name comes off the row the ref was resolved from, so a client labels the entry
+        // without a lookup of its own - and can label one whose target has since been deleted.
+        assertThat(response.getEntity().getName()).isEqualTo("Dishes");
         assertThat(response.getActor().getUid()).isEqualTo("usr-1");
         assertThat(response.getActor().getName()).isEqualTo("Alice");
     }
@@ -254,6 +260,9 @@ class AuditLogServiceTest {
         assertThat(response.getActor()).isNull();
         // Its target resolved to nothing, which must render as no reference rather than fail.
         assertThat(response.getEntity().getRef()).isNull();
+        // A target that is gone leaves both halves unset while the type still stands.
+        assertThat(response.getEntity().getName()).isNull();
+        assertThat(response.getEntity().getType()).isEqualTo(AuditEntityType.USER);
     }
 
     @Test
@@ -360,7 +369,7 @@ class AuditLogServiceTest {
         // The read asks for one row beyond the page, so the extra one is what proves there is more.
         groupExists();
         whenFeedHolds(List.of(entryWithKey(3L), entryWithKey(2L), entryWithKey(1L)));
-        when(auditLogCursor.encode(any())).thenReturn("next-cursor");
+        when(keysetCursor.encode(any(), any())).thenReturn("next-cursor");
 
         AuditLogPage page = auditLogService.getGroupLogs(GROUP_UID, caller(), query(2));
 
@@ -430,7 +439,7 @@ class AuditLogServiceTest {
         groupExists();
         Specification<AuditLog> feed = Specification.unrestricted();
         when(auditLogFilter.narrow(any(), any(), any())).thenReturn(feed);
-        when(auditLogCursor.decode("page-2")).thenReturn(new AuditLogCursor.Position(NOW, 9L));
+        when(keysetCursor.decode("page-2")).thenReturn(new KeysetCursor.Position(NOW, 9L));
         whenFeedHolds(List.of());
 
         AuditLogQueryRequest request = query(20);

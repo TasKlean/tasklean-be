@@ -2,12 +2,18 @@ package com.tasklean.api.domain.group;
 
 import com.tasklean.api.auth.jwt.AuthPrincipal;
 import com.tasklean.api.auth.jwt.JwtService;
+import com.tasklean.api.domain.category.CategoryService;
 import com.tasklean.api.domain.group.dto.GroupResponse;
 import com.tasklean.api.domain.group.dto.MyGroupResponse;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
 import com.tasklean.api.domain.groupmember.GroupMemberService;
 import com.tasklean.api.domain.groupmember.GroupRole;
+import com.tasklean.api.domain.tag.TagService;
+import com.tasklean.api.domain.task.TaskService;
+import com.tasklean.api.domain.taskstats.TaskStatsService;
+import com.tasklean.api.domain.taskstats.dto.TaskStatsResponse;
+import com.tasklean.api.domain.task.dto.TaskBoardPage;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRole;
 import com.tasklean.api.security.GroupSecurity;
@@ -53,9 +59,22 @@ class GroupControllerSecurityTest {
     @MockitoBean
     private JwtService jwtService;
 
-    // GroupController serves the group's own member collection, so the slice needs this too.
+    // GroupController serves the group's own member, category and tag collections, so the
+    // slice needs all three services too.
     @MockitoBean
     private GroupMemberService groupMemberService;
+
+    @MockitoBean
+    private CategoryService categoryService;
+
+    @MockitoBean
+    private TagService tagService;
+
+    @MockitoBean
+    private TaskService taskService;
+
+    @MockitoBean
+    private TaskStatsService taskStatsService;
 
     @MockitoBean
     private GroupRepository groupRepository;
@@ -174,6 +193,152 @@ class GroupControllerSecurityTest {
 
         mockMvc.perform(get("/api/groups/{uid}/members", GROUP_UID).with(as(UserRole.ADMIN)))
                 .andExpect(status().isOk());
+    }
+
+    // --- the group's label collections: members only, unlike the roster above ---
+
+    @Test
+    void getCategories_plainMember_ok() throws Exception {
+        callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
+        when(categoryService.getCategoriesByGroup(eq(GROUP_UID), any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/groups/{uid}/categories", GROUP_UID).with(as(UserRole.USER)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getCategories_nonMember_forbidden() throws Exception {
+        mockMvc.perform(get("/api/groups/{uid}/categories", GROUP_UID).with(as(UserRole.USER)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getCategories_platformAdminOutsideTheHousehold_forbidden() throws Exception {
+        // Deliberately unlike the roster, and the same as the item endpoints: what a household
+        // files its chores under is nobody's business but theirs.
+        mockMvc.perform(get("/api/groups/{uid}/categories", GROUP_UID).with(as(UserRole.ADMIN)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getCategories_unknownStatus_isBadRequest() throws Exception {
+        callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
+
+        // A value the enum does not hold is the caller's mistake, not a server fault - which is
+        // what binding the query as an object buys over a loose parameter.
+        mockMvc.perform(get("/api/groups/{uid}/categories", GROUP_UID).param("status", "GONE")
+                        .with(as(UserRole.USER)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void getTags_plainMember_ok() throws Exception {
+        callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
+        when(tagService.searchTags(eq(GROUP_UID), any(), any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/groups/{uid}/tags", GROUP_UID).param("q", "qui")
+                        .with(as(UserRole.USER)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getTags_nonMember_forbidden() throws Exception {
+        mockMvc.perform(get("/api/groups/{uid}/tags", GROUP_UID).with(as(UserRole.USER)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getTasks_plainMember_ok() throws Exception {
+        callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
+        when(taskService.getBoard(eq(GROUP_UID), any())).thenReturn(new TaskBoardPage());
+
+        mockMvc.perform(get("/api/groups/{uid}/tasks", GROUP_UID).with(as(UserRole.USER)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getTasks_nonMember_forbidden() throws Exception {
+        mockMvc.perform(get("/api/groups/{uid}/tasks", GROUP_UID).with(as(UserRole.USER)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getTaskNames_plainMember_ok() throws Exception {
+        callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
+        when(taskService.getTaskNames(eq(GROUP_UID), any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/groups/{uid}/task-names", GROUP_UID).param("q", "dis")
+                        .with(as(UserRole.USER)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getTaskNames_nonMember_forbidden() throws Exception {
+        // It reaches deleted chores, so the household gate is the only thing standing between a
+        // stranger and the names of what this household has ever had to do.
+        mockMvc.perform(get("/api/groups/{uid}/task-names", GROUP_UID).with(as(UserRole.USER)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getTaskStats_plainMember_ok() throws Exception {
+        callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
+        when(taskStatsService.getStats(eq(GROUP_UID), any()))
+                .thenReturn(TaskStatsResponse.builder().build());
+
+        mockMvc.perform(get("/api/groups/{uid}/task-stats", GROUP_UID).with(as(UserRole.USER)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getTaskStats_nonMember_forbidden() throws Exception {
+        mockMvc.perform(get("/api/groups/{uid}/task-stats", GROUP_UID).with(as(UserRole.USER)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getTaskStats_platformAdminOutsideTheHousehold_forbidden() throws Exception {
+        // Who did their share is the household's own business, like its labels and its board -
+        // deliberately unlike the roster, which a platform ADMIN may read.
+        mockMvc.perform(get("/api/groups/{uid}/task-stats", GROUP_UID).with(as(UserRole.ADMIN)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getTaskStats_naiveDateWithNoOffset_isBadRequest() throws Exception {
+        callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
+
+        // A local time with no offset would shift the window by the caller's own offset and
+        // report nothing wrong, so it has to be refused rather than guessed at.
+        mockMvc.perform(get("/api/groups/{uid}/task-stats", GROUP_UID)
+                        .param("dateFrom", "2026-11-16T00:00:00").with(as(UserRole.USER)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void getTasks_platformAdminOutsideTheHousehold_forbidden() throws Exception {
+        mockMvc.perform(get("/api/groups/{uid}/tasks", GROUP_UID).with(as(UserRole.ADMIN)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getTasks_absurdPageSize_isBadRequest() throws Exception {
+        callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
+
+        // The parameter object is what makes this a 400: a @Max on a bare @RequestParam throws
+        // ConstraintViolationException, which has no handler and so is a 500.
+        mockMvc.perform(get("/api/groups/{uid}/tasks", GROUP_UID).param("size", "5000")
+                        .with(as(UserRole.USER)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void getTasks_unknownSort_isBadRequest() throws Exception {
+        callerIsMemberWithRole(GroupRole.GROUP_MEMBER);
+
+        mockMvc.perform(get("/api/groups/{uid}/tasks", GROUP_UID).param("sort", "SIDEWAYS")
+                        .with(as(UserRole.USER)))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

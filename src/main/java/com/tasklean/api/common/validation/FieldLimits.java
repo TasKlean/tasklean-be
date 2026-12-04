@@ -39,6 +39,31 @@ public final class FieldLimits {
     /** The name column on "group". */
     public static final int GROUP_NAME = 255;
 
+    /** The name column on "task". */
+    public static final int TASK_NAME = 255;
+
+    /**
+     * How long a task may be estimated to take. The column is a plain INTEGER, so this bound is
+     * ours: a chore is a chore, and a whole day of one is already beyond anything a household
+     * schedules as a single job.
+     */
+    public static final int TASK_MINUTES = 1440;
+
+    /** The name column on "category" and on "tag" — a group-scoped label. */
+    public static final int LABEL_NAME = 100;
+
+    /**
+     * How many tags one task may carry. Ours, not a column's: past a handful of labels on a single
+     * chore the tags have stopped helping anybody find it.
+     */
+    public static final int TASK_TAGS = 5;
+
+    /** The color columns, which hold a `#RRGGBB` hex code and nothing else. */
+    public static final int COLOR = 7;
+
+    /** The icon column on "category" — a name the frontend resolves to a glyph. */
+    public static final int ICON = 50;
+
     /** A free-text description. The column is TEXT, so this bound is ours, not Postgres's. */
     public static final int DESCRIPTION = 2000;
 
@@ -74,10 +99,21 @@ public final class FieldLimits {
     public static final int CURSOR = 128;
 
     /**
-     * The largest page a cursor-paged list endpoint will return. One cap for every such endpoint:
-     * a @Max on the request makes an absurd page a 400 rather than a query that reads a table.
+     * The largest page any list endpoint will return, cursor-paged or offset-paged alike. One cap
+     * for every such endpoint: a @Max on the request makes an absurd page a 400 rather than a
+     * query that reads a table.
      */
     public static final int PAGE_SIZE = 100;
+
+    /** How many tasks a board page holds when the caller names no size. */
+    public static final int TASK_PAGE_SIZE = 20;
+
+    /**
+     * What somebody wrote about one instance of a chore - "the hoover bag needs changing".
+     * A TEXT column, so this bound is a judgement rather than the column's: a note is a remark
+     * on a single occurrence, and anything longer belongs in the task's description.
+     */
+    public static final int COMPLETION_NOTE = 1000;
 
     private FieldLimits() {
     }

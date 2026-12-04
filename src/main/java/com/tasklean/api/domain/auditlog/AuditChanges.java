@@ -81,6 +81,21 @@ public final class AuditChanges {
     }
 
     /**
+     * Records a field as carrying one value, with nothing it moved from. For an event that states a
+     * fact rather than an edit - which round of a chore was recorded - where the reader needs the
+     * value to render the entry at all. Same rule as {@link #setVisible} on what may be kept.
+     *
+     * @param field the field's name as a response DTO spells it
+     * @param value the value to keep, which must not be null - an entry naming a field and holding
+     *              nothing says less than no entry would
+     * @return this collector, for chaining
+     */
+    public AuditChanges value(String field, Object value) {
+        entries.add(AuditFieldChange.shown(field, null, Objects.requireNonNull(value)));
+        return this;
+    }
+
+    /**
      * Whether the update left everything as it was.
      *
      * @return true if no field changed

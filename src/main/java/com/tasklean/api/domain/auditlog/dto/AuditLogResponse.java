@@ -30,11 +30,11 @@ public class AuditLogResponse {
      * reader who is not that person must not be handed it.
      *
      * @param auditLog  the entry
-     * @param entityRef the entity's external identifier, resolved for the whole page by
+     * @param entityRef the entity's identifier and name, resolved for the whole page by
      *                  {@code AuditEntityRefs}; {@code null} if its target is gone
      * @return the response for this entry, with no IP address
      */
-    public static AuditLogResponse from(AuditLog auditLog, String entityRef) {
+    public static AuditLogResponse from(AuditLog auditLog, AuditEntityRef entityRef) {
         return base(auditLog, entityRef).build();
     }
 
@@ -43,21 +43,24 @@ public class AuditLogResponse {
      * themselves - see {@code from} for why.
      *
      * @param auditLog  the entry
-     * @param entityRef the entity's external identifier; {@code null} if its target is gone
+     * @param entityRef the entity's identifier and name; {@code null} if its target is gone
      * @return the response for this entry, carrying the IP address it was recorded with
      */
-    public static AuditLogResponse withIpAddress(AuditLog auditLog, String entityRef) {
+    public static AuditLogResponse withIpAddress(AuditLog auditLog, AuditEntityRef entityRef) {
         return base(auditLog, entityRef).ipAddress(auditLog.getIpAddress()).build();
     }
 
-    private static AuditLogResponseBuilder base(AuditLog auditLog, String entityRef) {
+    private static AuditLogResponseBuilder base(AuditLog auditLog, AuditEntityRef entityRef) {
         return AuditLogResponse.builder()
                 .uid(auditLog.getUid())
                 .action(auditLog.getAction())
                 .actionMessage(auditLog.getActionMessage())
+                // The type is on the entry itself, so an entity whose row is gone still says
+                // what kind of thing it was - with neither a reference nor a name.
                 .entity(AuditEntityResponse.builder()
                         .type(auditLog.getEntityType())
-                        .ref(entityRef)
+                        .ref(entityRef == null ? null : entityRef.ref())
+                        .name(entityRef == null ? null : entityRef.name())
                         .build())
                 // Absent on entries written by the public auth endpoints, which have no caller in
                 // the security context - there the subject is the entity, not the actor.

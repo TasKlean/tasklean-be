@@ -63,18 +63,18 @@ public class DeviceController {
      * Renames one of the caller's devices.
      *
      * @param principal the authenticated caller
-     * @param id        the device id
+     * @param uid       the device's uid
      * @param request   the new display name
      * @return {@code 200 OK} with the updated device
      */
     @PreAuthorize("isAuthenticated()")
-    @PatchMapping("/{id}")
+    @PatchMapping("/{uid}")
     public ResponseEntity<ApiResponse<MyDeviceResponse>> renameDevice(
             @AuthenticationPrincipal AuthPrincipal principal,
-            @PathVariable Long id,
+            @PathVariable String uid,
             @Valid @RequestBody RenameDeviceRequest request) {
         return ResponseEntity.ok(ApiResponse.success(
-                deviceService.renameMyDevice(principal.userId(), id, request.getName())));
+                deviceService.renameMyDevice(principal.userId(), uid, request.getName())));
     }
 
     /**
@@ -82,14 +82,14 @@ public class DeviceController {
      * session.
      *
      * @param principal the authenticated caller
-     * @param id        the device id
+     * @param uid       the device's uid
      * @return {@code 200 OK} with a confirmation message
      */
     @PreAuthorize("isAuthenticated()")
-    @PostMapping("/{id}/logout")
+    @PostMapping("/{uid}/logout")
     public ResponseEntity<ApiResponse<Void>> logoutDevice(
-            @AuthenticationPrincipal AuthPrincipal principal, @PathVariable Long id) {
-        deviceService.logoutMyDevice(principal.userId(), id);
+            @AuthenticationPrincipal AuthPrincipal principal, @PathVariable String uid) {
+        deviceService.logoutMyDevice(principal.userId(), uid);
         return ResponseEntity.ok(ApiResponse.success("Device logged out", null));
     }
 
@@ -97,14 +97,14 @@ public class DeviceController {
      * Removes one of the caller's devices (soft-delete) and revokes any session on it.
      *
      * @param principal the authenticated caller
-     * @param id        the device id
+     * @param uid       the device's uid
      * @return {@code 200 OK} with a confirmation message
      */
     @PreAuthorize("isAuthenticated()")
-    @DeleteMapping("/{id}")
+    @DeleteMapping("/{uid}")
     public ResponseEntity<ApiResponse<Void>> removeDevice(
-            @AuthenticationPrincipal AuthPrincipal principal, @PathVariable Long id) {
-        deviceService.deleteMyDevice(principal.userId(), id);
+            @AuthenticationPrincipal AuthPrincipal principal, @PathVariable String uid) {
+        deviceService.deleteMyDevice(principal.userId(), uid);
         return ResponseEntity.ok(ApiResponse.success("Device removed", null));
     }
 

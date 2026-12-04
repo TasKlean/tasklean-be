@@ -69,8 +69,9 @@ public class OpenApiConfig {
 
                                 Conventions callers need:
                                 - Every response is the envelope `{ success, message, data }`.
-                                - `user`, `group` and `task` are addressed by opaque `uid`; \
-                                every other resource by numeric `id`.
+                                - Resources are addressed by an opaque `uid` - a household, a person, \
+                                their membership, a chore, a category, a tag and an upload alike; \
+                                a chore's history entry, a device and a notification by numeric `id`.
                                 - Timestamps are UTC with no zone suffix — parse as UTC, convert for display.
                                 - Actors are derived from the token; never send a user or member id \
                                 to identify the caller.
