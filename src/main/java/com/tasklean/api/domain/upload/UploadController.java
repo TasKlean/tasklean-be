@@ -3,6 +3,8 @@ package com.tasklean.api.domain.upload;
 import com.tasklean.api.auth.jwt.AuthPrincipal;
 import com.tasklean.api.common.ApiResponse;
 import com.tasklean.api.domain.upload.dto.SignedUrlResponse;
+import com.tasklean.api.domain.upload.dto.SignedUrlsRequest;
+import com.tasklean.api.domain.upload.dto.SignedUrlsResponse;
 import com.tasklean.api.domain.upload.dto.UploadRequest;
 import com.tasklean.api.domain.upload.dto.UploadResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -54,5 +56,27 @@ public class UploadController {
     @GetMapping("/{uid}")
     public ResponseEntity<ApiResponse<SignedUrlResponse>> getUrl(@PathVariable String uid) {
         return ResponseEntity.ok(ApiResponse.success(uploadService.downloadUrl(uid)));
+    }
+
+    /**
+     * Signs short-lived URLs for reading several uploaded images, for the ones the caller is
+     * allowed to see. A uid they may not read, or that no longer has an object behind it, is left
+     * out of the answer rather than refusing the batch.
+     *
+     * <p>A POST because the uids travel in a body: a read, but one with a list as its input. The
+     * endpoint admits any authenticated caller, since whether each image is theirs differs per row
+     * and a {@code @PreAuthorize} is one boolean that cannot narrow what comes back.
+     *
+     * @param request   the uids to sign for
+     * @param principal the authenticated caller
+     * @return {@code 200 OK} with a URL per uid that could be signed, and their shared lifetime
+     */
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/batch")
+    public ResponseEntity<ApiResponse<SignedUrlsResponse>> getUrls(
+            @Valid @RequestBody SignedUrlsRequest request,
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        return ResponseEntity.ok(
+                ApiResponse.success(uploadService.downloadUrls(request.getUids(), principal)));
     }
 }

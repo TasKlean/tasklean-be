@@ -10,8 +10,10 @@ import com.tasklean.api.domain.groupmember.GroupRole;
 import com.tasklean.api.domain.task.Task;
 import com.tasklean.api.domain.task.TaskRepository;
 import com.tasklean.api.domain.upload.dto.SignedUrlResponse;
+import com.tasklean.api.domain.upload.dto.SignedUrlsResponse;
 import com.tasklean.api.domain.upload.dto.UploadResponse;
 import com.tasklean.api.domain.user.User;
+import com.tasklean.api.common.validation.FieldLimits;
 import com.tasklean.api.domain.user.UserRole;
 import com.tasklean.api.security.GroupSecurity;
 import com.tasklean.api.security.MethodSecuritySliceConfig;
@@ -29,7 +31,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -45,8 +51,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * repositories mocked to place the caller.
  */
 @WebMvcTest(UploadController.class)
-@Import({MethodSecuritySliceConfig.class, UploadSecurity.class, GroupSecurity.class,
-        TaskSecurity.class})
+@Import({MethodSecuritySliceConfig.class, UploadSecurity.class, UploadVisibility.class,
+        GroupSecurity.class, TaskSecurity.class})
 class UploadControllerSecurityTest {
 
     @Autowired
@@ -88,7 +94,8 @@ class UploadControllerSecurityTest {
                 principal, null, List.of(new SimpleGrantedAuthority("ROLE_" + platformRole.name()))));
     }
 
-    // Places the caller in the target group with the given role.
+    // Places the caller in the target group with the given role. The signing rules resolve a
+    // membership of the named group; the read rule asks instead which groups are in reach.
     private void callerIsMemberWithRole(GroupRole role) {
         Group group = Group.builder().idGroup(GROUP_ID).uid(GROUP_UID).build();
         when(groupRepository.findByUid(GROUP_UID)).thenReturn(Optional.of(group));
@@ -97,6 +104,7 @@ class UploadControllerSecurityTest {
                         .role(role).isActive(true).group(group)
                         .user(User.builder().idUser(USER_ID).build())
                         .build()));
+        when(groupMemberRepository.findActiveGroupIds(USER_ID)).thenReturn(List.of(GROUP_ID));
     }
 
     private void uploadExists(UploadStatus status, Long requesterId) {
@@ -117,7 +125,9 @@ class UploadControllerSecurityTest {
     }
 
     private void sharesAGroupWith(Long ownerId, boolean shares) {
-        when(groupMemberRepository.countSharedActiveGroups(USER_ID, ownerId)).thenReturn(shares ? 1L : 0L);
+        when(groupMemberRepository.findActiveGroupIds(USER_ID)).thenReturn(List.of(GROUP_ID));
+        when(groupMemberRepository.findActiveMembersOfGroups(Set.of(ownerId), Set.of(GROUP_ID)))
+                .thenReturn(shares ? List.of(ownerId) : List.of());
     }
 
     private void serviceAnswers() {
@@ -416,6 +426,57 @@ class UploadControllerSecurityTest {
 
         mockMvc.perform(get("/api/uploads/{uid}", UPLOAD_UID).with(as(UserRole.USER)))
                 .andExpect(status().isForbidden());
+    }
+
+    // --- getUrls: the batch gates on being signed in, and narrows inside ---
+
+    private static final String BATCH_BODY = """
+            {"uids":["upl-1","upl-2"]}""";
+
+    @Test
+    void getUrls_anyAuthenticatedCaller_ok() throws Exception {
+        when(uploadService.downloadUrls(any(), any()))
+                .thenReturn(SignedUrlsResponse.builder().urls(Map.of()).build());
+
+        // No membership is asserted here on purpose: which of the uids are this caller's differs
+        // per row, so the service narrows the answer rather than the expression refusing the call.
+        mockMvc.perform(post("/api/uploads/batch").with(as(UserRole.USER))
+                        .contentType(MediaType.APPLICATION_JSON).content(BATCH_BODY))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getUrls_noCaller_isRefused() throws Exception {
+        mockMvc.perform(post("/api/uploads/batch")
+                        .contentType(MediaType.APPLICATION_JSON).content(BATCH_BODY))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getUrls_emptyBatch_badRequest() throws Exception {
+        mockMvc.perform(post("/api/uploads/batch").with(as(UserRole.USER))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"uids\":[]}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void getUrls_blankUid_badRequest() throws Exception {
+        // A constraint on the list's elements, not on the list: without it a blank would reach the
+        // query as a uid nothing matches, which answers 200 saying nothing rather than 400.
+        mockMvc.perform(post("/api/uploads/batch").with(as(UserRole.USER))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"uids\":[\"   \"]}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void getUrls_overTheBatchCap_badRequest() throws Exception {
+        String tooMany = IntStream.rangeClosed(0, FieldLimits.SIGN_BATCH)
+                .mapToObj(i -> "\"upl-" + i + "\"")
+                .collect(Collectors.joining(",", "{\"uids\":[", "]}"));
+
+        mockMvc.perform(post("/api/uploads/batch").with(as(UserRole.USER))
+                        .contentType(MediaType.APPLICATION_JSON).content(tooMany))
+                .andExpect(status().isBadRequest());
     }
 
     private void completionPhotoExists() {

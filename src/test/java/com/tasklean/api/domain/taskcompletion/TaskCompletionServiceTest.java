@@ -22,6 +22,7 @@ import com.tasklean.api.domain.taskcompletion.dto.SkipTaskRequest;
 import com.tasklean.api.domain.taskcompletion.dto.TaskCompletionResponse;
 import com.tasklean.api.domain.taskcompletion.dto.TaskHistoryPage;
 import com.tasklean.api.domain.taskcompletion.dto.TaskHistoryQueryRequest;
+import com.tasklean.api.domain.upload.PhotoUrls;
 import com.tasklean.api.domain.upload.UploadService;
 import com.tasklean.api.domain.user.User;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -76,6 +78,9 @@ class TaskCompletionServiceTest {
     private AuditLogService auditLogService;
     @Mock
     private UploadService uploadService;
+
+    @Mock
+    private PhotoUrls photoUrls;
     @Spy
     private Clock clock = Clock.systemUTC();
     @InjectMocks
@@ -491,6 +496,33 @@ class TaskCompletionServiceTest {
         // exists rather than being handed out on every page including the last.
         assertThat(page.getItems()).hasSize(1);
         assertThat(page.getNextCursor()).isEqualTo("next");
+    }
+
+    @Test
+    void getHistory_aPageOfRounds_signsEveryProofPictureInOneLookup() {
+        when(taskRepository.findByUidAndIsActiveTrue(TASK_UID)).thenReturn(Optional.of(task()));
+        TaskCompletion withProof = entry(1L, DUE);
+        withProof.setCompletionPhotoUid("upl-1");
+        when(taskCompletionRepository.findHistory(eq(TASK_ID), any(Limit.class)))
+                .thenReturn(List.of(withProof));
+        when(photoUrls.signedUrls(List.of("upl-1"), GROUP_ID))
+                .thenReturn(Map.of("upl-1", "https://proof"));
+
+        TaskHistoryPage page = taskCompletionService.getHistory(TASK_UID, query(null, 20));
+
+        // Signed for the chore's own household, which the read already proved membership of.
+        assertThat(page.getItems().getFirst().getPhotoSignedUrl()).isEqualTo("https://proof");
+    }
+
+    @Test
+    void getHistory_aRoundWithNoProof_carriesNoSignedUrl() {
+        when(taskRepository.findByUidAndIsActiveTrue(TASK_UID)).thenReturn(Optional.of(task()));
+        when(taskCompletionRepository.findHistory(eq(TASK_ID), any(Limit.class)))
+                .thenReturn(List.of(entry(1L, DUE)));
+
+        TaskHistoryPage page = taskCompletionService.getHistory(TASK_UID, query(null, 20));
+
+        assertThat(page.getItems().getFirst().getPhotoSignedUrl()).isNull();
     }
 
     @Test

@@ -9,6 +9,7 @@ import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditChanges;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.upload.PhotoUrls;
 import com.tasklean.api.domain.upload.UploadService;
 import com.tasklean.api.domain.category.Category;
 import com.tasklean.api.domain.category.CategoryRepository;
@@ -71,6 +72,7 @@ public class TaskService {
     private final DueDateRule dueDateRule;
     private final AuditLogService auditLogService;
     private final UploadService uploadService;
+    private final PhotoUrls photoUrls;
     private final Clock clock;
 
     /**
@@ -89,10 +91,15 @@ public class TaskService {
 
         LocalDateTime now = LocalDateTime.now(clock);
         Map<Long, List<Tag>> tags = tagsFor(page.getContent());
+        // One lookup for the whole page: a board of a hundred chores signs its pictures in one
+        // query rather than sending the client back for each.
+        Map<String, String> photos = photoUrls.signedUrls(
+                page.getContent().stream().map(Task::getPhotoUid).toList(), group.getIdGroup());
         return TaskBoardPage.builder()
                 .items(page.getContent().stream()
                         .map(task -> TaskResponse.from(
-                                task, tags.getOrDefault(task.getIdTask(), List.of()), now))
+                                task, tags.getOrDefault(task.getIdTask(), List.of()), now,
+                                photos.get(task.getPhotoUid())))
                         .toList())
                 .page(page.getNumber())
                 .size(page.getSize())
@@ -131,7 +138,7 @@ public class TaskService {
     public TaskResponse getTaskByUid(String uid) {
         Task task = taskRepository.findDetailedByUidAndIsActiveTrue(uid)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TASK_NOT_FOUND));
-        return TaskResponse.from(task, tagsOf(task), LocalDateTime.now(clock));
+        return TaskResponse.from(task, tagsOf(task), LocalDateTime.now(clock), photoUrlFor(task));
     }
 
     /**
@@ -191,7 +198,7 @@ public class TaskService {
         log.info("Task created: uid={} groupUid={}", saved.getUid(), group.getUid());
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.CREATE,
                 auditMessage(saved.getName(), "created"), group);
-        return TaskResponse.from(saved, tags, LocalDateTime.now(clock));
+        return TaskResponse.from(saved, tags, LocalDateTime.now(clock), photoUrlFor(saved));
     }
 
     /**
@@ -293,7 +300,7 @@ public class TaskService {
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.UPDATE,
                 auditMessage(saved.getName(), "updated"), group, changes);
 
-        return TaskResponse.from(saved, tags, LocalDateTime.now(clock));
+        return TaskResponse.from(saved, tags, LocalDateTime.now(clock), photoUrlFor(saved));
     }
 
     /**
@@ -328,7 +335,7 @@ public class TaskService {
         log.info("Task claimed: uid={}", uid);
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.TASK_CLAIMED,
                 auditMessage(saved.getName(), "claimed"), saved.getGroup(), changes);
-        return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock));
+        return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock), photoUrlFor(saved));
     }
 
     /**
@@ -357,7 +364,7 @@ public class TaskService {
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.TASK_ASSIGNED,
                 auditMessage(saved.getName(), assignee != null ? "assigned" : "released"),
                 saved.getGroup(), changes);
-        return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock));
+        return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock), photoUrlFor(saved));
     }
 
     /**
@@ -378,7 +385,7 @@ public class TaskService {
         log.info("Task archived: uid={}", uid);
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.TASK_ARCHIVED,
                 auditMessage(saved.getName(), "archived"), saved.getGroup(), changes);
-        return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock));
+        return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock), photoUrlFor(saved));
     }
 
     /**
@@ -432,6 +439,12 @@ public class TaskService {
                 .filter(tag -> !currentIds.contains(tag.getIdTag()))
                 .forEach(tag -> taskTagRepository
                         .save(TaskTag.builder().task(task).tag(tag).build()));
+    }
+
+    // The household comes off the chore rather than the request: the read is already authorized
+    // for it, and matching it is what keeps a pointer somewhere else from being signed.
+    private String photoUrlFor(Task task) {
+        return photoUrls.signedUrl(task.getPhotoUid(), task.getGroup().getIdGroup());
     }
 
     private List<Tag> tagsOf(Task task) {

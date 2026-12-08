@@ -34,6 +34,13 @@ public class TaskResponse {
     private Boolean requiresPhotoProof;
 
     private String photoUid;
+
+    /**
+     * A short-lived URL the picture can be read from, signed into this answer because the read
+     * that produced it already proved the right to see it. Null where there is no picture, or
+     * where it could not be signed. Never stored - it expires.
+     */
+    private String photoSignedUrl;
     private Integer estimatedTimeMinutes;
     private TaskStatus status;
     private LocalDateTime dateCreated;
@@ -51,7 +58,17 @@ public class TaskResponse {
     /** Derived, never stored: a stored flag is wrong from the due moment until something writes. */
     private Boolean overdue;
 
-    public static TaskResponse from(Task task, List<Tag> tags, LocalDateTime now) {
+    /**
+     * Maps one chore.
+     *
+     * @param task           the chore
+     * @param tags           its tags
+     * @param now            the instant overdue is judged against
+     * @param photoSignedUrl a read URL for its picture, or {@code null} for none
+     * @return the response
+     */
+    public static TaskResponse from(Task task, List<Tag> tags, LocalDateTime now,
+                                    String photoSignedUrl) {
         return TaskResponse.builder()
                 .uid(task.getUid())
                 .name(task.getName())
@@ -61,6 +78,7 @@ public class TaskResponse {
                 .nextDueDate(task.getNextDueDate())
                 .requiresPhotoProof(task.getRequiresPhotoProof())
                 .photoUid(task.getPhotoUid())
+                .photoSignedUrl(photoSignedUrl)
                 .estimatedTimeMinutes(task.getEstimatedTimeMinutes())
                 .status(task.getStatus())
                 .dateCreated(task.getDateCreated())

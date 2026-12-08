@@ -36,6 +36,13 @@ public class StorageProperties {
     /** How long a download URL is valid. Shorter: the frontend re-asks for one per page view. */
     private Duration downloadTtl = Duration.ofMinutes(15);
 
+    /**
+     * How long one signed download URL is reused for. Every caller inside the same window gets the
+     * same string, so a browser can cache the bytes behind it; it must stay under
+     * {@code downloadTtl}, which is what bounds the {@code max-age} the URL may carry.
+     */
+    private Duration downloadCacheWindow = Duration.ofSeconds(450);
+
     /** How long a signed-for upload may stay unattached before the sweep collects its object. */
     private Duration pendingGrace = Duration.ofHours(24);
 

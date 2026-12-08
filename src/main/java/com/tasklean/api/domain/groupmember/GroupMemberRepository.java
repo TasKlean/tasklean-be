@@ -78,21 +78,36 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, Long> 
     long countByGroupIdGroupAndIsActiveTrue(Long groupId);
 
     /**
-     * How many groups the two users are both active members of. A join rather than two reads
-     * because the answer is only ever compared against zero, so nothing has to come back.
+     * The households a user is an active member of, as ids. One column rather than the rows: the
+     * callers of this are asking what is in reach, not who else is in it.
      *
-     * @param userId      one user's internal id
-     * @param otherUserId the other user's internal id
-     * @return the number of groups both are active in
+     * @param userId the user's internal id
+     * @return the group ids, in no particular order
      */
     @Query("""
-            select count(mine)
-            from GroupMember mine, GroupMember theirs
-            where mine.user.idUser = :userId and theirs.user.idUser = :otherUserId
-              and mine.group.idGroup = theirs.group.idGroup
-              and mine.isActive = true and theirs.isActive = true
+            select m.group.idGroup
+            from GroupMember m
+            where m.user.idUser = :userId and m.isActive = true
             """)
-    long countSharedActiveGroups(Long userId, Long otherUserId);
+    List<Long> findActiveGroupIds(Long userId);
+
+    /**
+     * Which of these users are active members of any of these groups. Answers "who shares a
+     * household with me" for many people at once, so a page of avatars costs one query rather
+     * than one each.
+     *
+     * @param userIds  the users being asked about; never empty, an {@code in ()} being invalid SQL
+     * @param groupIds the groups to look in; never empty, for the same reason
+     * @return the subset of {@code userIds} with an active membership of one of those groups
+     */
+    @Query("""
+            select distinct m.user.idUser
+            from GroupMember m
+            where m.isActive = true
+              and m.user.idUser in :userIds
+              and m.group.idGroup in :groupIds
+            """)
+    List<Long> findActiveMembersOfGroups(Collection<Long> userIds, Collection<Long> groupIds);
 
     /**
      * A group's active memberships whose user is still a live account, oldest join first. Answers

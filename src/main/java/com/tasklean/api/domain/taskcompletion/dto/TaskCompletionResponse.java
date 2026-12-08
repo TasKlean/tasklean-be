@@ -23,6 +23,13 @@ public class TaskCompletionResponse {
     private LocalDateTime dueDate;
     private TaskOutcome outcome;
     private String completionPhotoUid;
+
+    /**
+     * A short-lived URL the proof picture can be read from, signed into this answer because the
+     * read that produced it already proved the right to see it. Null where there is none, or
+     * where it could not be signed. Never stored - it expires.
+     */
+    private String photoSignedUrl;
     private String completionNote;
     private Integer minutes;
     private LocalDateTime dateCompleted;
@@ -40,29 +47,40 @@ public class TaskCompletionResponse {
     private TaskStatus taskStatus;
     private LocalDateTime taskNextDueDate;
 
-    public static TaskCompletionResponse from(TaskCompletion completion) {
-        return base(completion).build();
+    /**
+     * Maps one round.
+     *
+     * @param completion     the round
+     * @param photoSignedUrl a read URL for its proof picture, or {@code null} for none
+     * @return the response
+     */
+    public static TaskCompletionResponse from(TaskCompletion completion, String photoSignedUrl) {
+        return base(completion, photoSignedUrl).build();
     }
 
     /**
      * The instance plus the state its task was left in - the answer to completing or skipping.
      *
-     * @param completion the instance just recorded
-     * @param status     the task's status after it
-     * @param nextDue    the task's next due date after it, or {@code null} if it has none
+     * @param completion     the instance just recorded
+     * @param status         the task's status after it
+     * @param nextDue        the task's next due date after it, or {@code null} if it has none
+     * @param photoSignedUrl a read URL for its proof picture, or {@code null} for none
      * @return the response
      */
     public static TaskCompletionResponse withTaskState(TaskCompletion completion, TaskStatus status,
-                                                       LocalDateTime nextDue) {
-        return base(completion).taskStatus(status).taskNextDueDate(nextDue).build();
+                                                       LocalDateTime nextDue, String photoSignedUrl) {
+        return base(completion, photoSignedUrl)
+                .taskStatus(status).taskNextDueDate(nextDue).build();
     }
 
-    private static TaskCompletionResponseBuilder base(TaskCompletion completion) {
+    private static TaskCompletionResponseBuilder base(TaskCompletion completion,
+                                                      String photoSignedUrl) {
         return TaskCompletionResponse.builder()
                 .uid(completion.getUid())
                 .dueDate(completion.getDueDate())
                 .outcome(completion.getOutcome())
                 .completionPhotoUid(completion.getCompletionPhotoUid())
+                .photoSignedUrl(photoSignedUrl)
                 .completionNote(completion.getCompletionNote())
                 .minutes(completion.getMinutes())
                 .dateCompleted(completion.getDateCompleted())

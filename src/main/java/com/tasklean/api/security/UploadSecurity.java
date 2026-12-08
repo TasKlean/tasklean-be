@@ -1,9 +1,8 @@
 package com.tasklean.api.security;
 
 import com.tasklean.api.auth.jwt.AuthPrincipal;
-import com.tasklean.api.domain.upload.Upload;
 import com.tasklean.api.domain.upload.UploadRepository;
-import com.tasklean.api.domain.upload.UploadStatus;
+import com.tasklean.api.domain.upload.UploadVisibility;
 import com.tasklean.api.domain.upload.dto.UploadRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
@@ -13,7 +12,9 @@ import org.springframework.stereotype.Component;
 /**
  * Authorization for uploaded images, referenced as {@code @uploadSecurity} from
  * {@code @PreAuthorize}. An image is never its own authorization boundary — the thing it belongs
- * to is — so every check here resolves that target and asks {@link GroupSecurity} about it.
+ * to is — so every check here resolves that target: a signing request against
+ * {@link GroupSecurity}, a read against {@link UploadVisibility}, which is also what the batch
+ * read narrows itself by.
  *
  * <p>An upload carries its target as plain ids, so nothing here loads another row or walks an
  * association - which matters because a resolver runs before the call, with no session open.
@@ -23,6 +24,7 @@ import org.springframework.stereotype.Component;
 public class UploadSecurity {
 
     private final UploadRepository uploadRepository;
+    private final UploadVisibility uploadVisibility;
     private final GroupSecurity groupSecurity;
     private final TaskSecurity taskSecurity;
 
@@ -53,50 +55,24 @@ public class UploadSecurity {
 
     /**
      * Whether the caller may read this upload back. A pending one is visible only to whoever asked
-     * for it; once attached, it is visible to anyone who may see the group it belongs to.
+     * for it; once attached, it is visible to anyone who may see the thing it belongs to.
      *
      * @param uid the upload's public uid
      * @return {@code true} if the caller may read the image
      */
     public boolean mayRead(String uid) {
         return uploadRepository.findByUid(uid)
-                .map(upload -> upload.getStatus() == UploadStatus.PENDING
-                        ? isRequester(upload)
-                        : visibleWhereItHangs(upload))
+                .map(upload -> uploadVisibility.mayRead(upload, currentPrincipal()))
                 .orElse(false);
     }
 
-    // Once attached, an image is exactly as visible as what it belongs to - and that differs per
-    // purpose, so a new one has to answer here rather than inherit somebody else's audience.
-    private boolean visibleWhereItHangs(Upload upload) {
-        return switch (upload.getPurpose()) {
-            case GROUP_PHOTO, TASK_PHOTO, COMPLETION_PHOTO -> sharesGroup(upload);
-            // An avatar is rendered on rosters, member pickers and the trail, so it is readable by
-            // the household rather than by its owner alone - but by nobody further out.
-            case USER_PHOTO -> isRequester(upload)
-                    || groupSecurity.sharesAnyGroupWith(upload.getUserId());
-        };
-    }
-
-    private boolean isRequester(Upload upload) {
-        Long userId = currentUserId();
-        return userId != null && userId.equals(upload.getUserId());
-    }
-
-    private boolean sharesGroup(Upload upload) {
-        // Null-checked first, always: an upload whose household is gone has to be readable by
-        // nobody rather than by anybody holding its uid.
-        return upload.getGroupId() != null
-                && groupSecurity.isMemberOfGroup(upload.getGroupId());
-    }
-
     private String currentUserUid() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.getPrincipal() instanceof AuthPrincipal principal ? principal.uid() : null;
+        AuthPrincipal principal = currentPrincipal();
+        return principal != null ? principal.uid() : null;
     }
 
-    private Long currentUserId() {
+    private AuthPrincipal currentPrincipal() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.getPrincipal() instanceof AuthPrincipal principal ? principal.userId() : null;
+        return auth != null && auth.getPrincipal() instanceof AuthPrincipal principal ? principal : null;
     }
 }
