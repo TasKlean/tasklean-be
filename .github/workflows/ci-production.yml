@@ -10,10 +10,6 @@ on:
       - 'LICENSE'
   pull_request:
     branches: [production]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'LICENSE'
 
 concurrency:
   group: production-${{ github.ref }}
