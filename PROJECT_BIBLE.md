@@ -1265,7 +1265,7 @@ Active profile set via `SPRING_PROFILES_ACTIVE` env var (defaults to `dev`).
 | `S3_UPLOAD_TTL` / `S3_DOWNLOAD_TTL` | optional (default `5m` / `15m`) | How long a signed upload / download URL lives. A signed URL is a credential, so short |
 | `SPRING_PROFILES_ACTIVE` | base | Profile selector (defaults to `dev`) |
 
-All secrets are loaded from `.env` at the project root via `spring.config.import=optional:file:.env[.properties]` in `application.properties`. No external library needed — Spring Boot 4.1 reads `.env` natively as a properties source. The `.env` file is gitignored — create it locally from `.env.example`. On Render (prod), these are set as environment variables directly.
+All secrets are loaded from `.env` at the project root via `spring.config.import=optional:file:.env[.properties]` in `application.properties`. No external library needed — Spring Boot 4.x reads `.env` natively as a properties source. The `.env` file is gitignored — create it locally from `.env.example`. On Render (prod), these are set as environment variables directly.
 
 ### Key base settings
 
