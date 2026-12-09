@@ -10,10 +10,6 @@ on:
       - 'LICENSE'
   pull_request:
     branches: [main]
-    paths-ignore: #dont retrigger on documentation change
-      - '**.md'
-      - 'docs/**'
-      - 'LICENSE'
 
 concurrency:
   group: staging-${{ github.ref }}
