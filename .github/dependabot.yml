@@ -8,3 +8,44 @@ updates:
       github-actions:
         patterns:
           - "*"
+
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      # The parent moves spring, security, tomcat, netty, jackson and the driver at once, so a
+      # patch bump is one reviewable PR rather than a dozen that cannot be merged separately.
+      spring-boot:
+        patterns:
+          - "org.springframework*"
+          - "org.hibernate*"
+          - "org.apache.tomcat*"
+          - "io.netty*"
+          - "com.fasterxml.jackson*"
+          - "ch.qos.logback*"
+          - "org.postgresql*"
+        update-types:
+          - "minor"
+          - "patch"
+      # Everything we pin ourselves, grouped so routine patches do not arrive one PR each.
+      libraries:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "org.springframework*"
+          - "org.hibernate*"
+          - "org.apache.tomcat*"
+          - "io.netty*"
+          - "com.fasterxml.jackson*"
+          - "ch.qos.logback*"
+          - "org.postgresql*"
+        update-types:
+          - "patch"
+    ignore:
+      # A major bump is never routine here: it lands behaviour changes, and the signer internals
+      # the download URLs are built on live in the AWS SDK.
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"

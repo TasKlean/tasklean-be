@@ -2,7 +2,9 @@
 
 Rules and pointers. The **reasoning** behind them lives in [PROJECT_BIBLE.md](PROJECT_BIBLE.md) (domain model, schema, API catalog, security architecture, patterns, gotchas) — when a rule here looks arbitrary, the bible says why. When either file disagrees with the code, the code is right and the file is stale.
 
-Java 21, Spring Boot 4.1.0, Maven 3.9.16, Postgres 16. Package root `com.tasklean.api`.
+Java 21, Spring Boot 4.1.3, Maven 3.9.16, Postgres 16. Package root `com.tasklean.api`.
+
+**Every dependency carries a one-line comment saying why it is there** - keep it when you touch one. A few versions (`hibernate`, `postgresql`, `tomcat`, `commons-codec`, `logback`) are **overridden ahead of the parent** for published fixes; drop the override once a parent release carries it. Dependabot watches the pom weekly, grouped, with majors ignored.
 
 **Security audit** (2026-11-19, `5be8015`) lives outside the repo at `~/security-audit-skill/tasklean-be/run-1/` — `REPORT.md`, `FINDINGS-DETAIL.md`, `NEEDS-VALIDATION.md`, `findings.json`. A later security-audit run reads it as its prior run.
 
