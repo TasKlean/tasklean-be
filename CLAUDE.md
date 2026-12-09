@@ -238,7 +238,8 @@ Tests mirror `src/main/java` under `src/test/java`:
 - **Naming**: `methodName_scenario_expectedResult`.
 - **One assertion per concept** — several asserts are fine if they verify one logical outcome.
 - **Test what matters**: business rules, edge cases, security boundaries. Not getters, setters or framework wiring, and **no test for the sake of coverage**.
-- **Coverage**: JaCoCo writes `target/site/jacoco/jacoco.xml` during `mvn verify`, consumed by SonarCloud. DTOs, config and the main class are excluded (`sonar.coverage.exclusions`); Lombok-generated code via `lombok.config`. The gate measures **new** code.
+- **Coverage**: JaCoCo writes `target/site/jacoco/jacoco.xml` during `mvn verify`, consumed by SonarCloud. DTOs, config and the main class are excluded (`sonar.coverage.exclusions`); Lombok-generated code via `lombok.config`. The gate measures **new** code. Its plugin version is **pinned** - unversioned, the build takes whatever release is newest.
+- **Two agents run under surefire**, so `argLine` uses `@{argLine}` late replacement to keep jacoco's alongside mockito's. Mockito is passed explicitly because it otherwise attaches itself, which a future JDK will refuse; the jar's path comes from `maven-dependency-plugin:properties`.
 
 ## Environment
 

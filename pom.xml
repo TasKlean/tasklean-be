@@ -38,6 +38,9 @@
 		<sonar.coverage.jacoco.xmlReportPaths>target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
 		<!-- Wiring/data with no branching logic to unit-test: DTOs, config, the main class. -->
 		<sonar.coverage.exclusions>**/dto/**,**/config/**,**/*Application.java</sonar.coverage.exclusions>
+		<!-- Empty so surefire's @{argLine} still resolves with jacoco skipped; prepare-agent
+		     appends its agent to whatever this holds. -->
+		<argLine/>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -185,6 +188,13 @@
 			<artifactId>spring-boot-starter-webmvc-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!-- Already on the test classpath through the starters; declared because surefire names
+		     its jar to load it as an agent, and a transitive one is not ours to name. -->
+		<dependency>
+			<groupId>org.mockito</groupId>
+			<artifactId>mockito-core</artifactId>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 
 	<build>
@@ -257,8 +267,33 @@
 				</executions>
 			</plugin>
 			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-dependency-plugin</artifactId>
+				<executions>
+					<execution>
+						<!-- Resolves every dependency's jar to a property, which is the only way to
+						     name mockito's jar on the command line below. -->
+						<goals>
+							<goal>properties</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<!-- Mockito loads itself as an agent when it is not given one, which a future JDK
+					     will refuse. @{argLine} is late replacement, keeping jacoco's own agent. -->
+					<argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>
+				</configuration>
+			</plugin>
+			<plugin>
 				<groupId>org.jacoco</groupId>
 				<artifactId>jacoco-maven-plugin</artifactId>
+				<!-- Pinned: unversioned, the build takes whatever release is newest and coverage
+				     tooling changes under us. -->
+				<version>0.8.16</version>
 				<executions>
 					<execution>
 						<id>prepare-agent</id>
