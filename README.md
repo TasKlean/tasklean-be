@@ -80,7 +80,7 @@ Swagger UI has an **Authorize** button - paste the same token there and the *Try
 
 ## Architecture and design choices
 
-A plain layered Spring Boot API; controller, service, repository — organised one package per aggregate, so everything a feature touches sits together. Java 21, Spring Boot 4.1, PostgreSQL 16 with Flyway migrations, JWT auth, S3-compatible object storage.
+A plain layered Spring Boot API; controller, service, repository — organised one package per aggregate, so everything a feature touches sits together. Java 21, Spring Boot 4.2, PostgreSQL 16 with Flyway migrations, JWT auth, S3-compatible object storage.
 
 ```
 src/main/java/com/tasklean/api/
