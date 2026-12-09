@@ -15,9 +15,13 @@ import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.S3Utilities;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
-import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
-import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
@@ -26,7 +30,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -51,12 +60,53 @@ class S3ObjectStorageTest {
     private static final String KEY = "group-photo/abc.png";
     private static final String BUCKET = "tasklean-test";
 
+    // Movable, because what is being tested is which side of a window boundary a call lands on.
+    private Instant now = Instant.parse("2026-12-08T12:00:00Z");
+
+    private final Clock clock = new Clock() {
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    };
+
+    // Not mocks: a download URL is signed here rather than by the presigner, so what is under
+    // test is the real signature. Keys that sign nothing real, against an endpoint never called.
+    private final S3Utilities s3Utilities = S3Utilities.builder()
+            .endpoint(URI.create("https://bucket.example"))
+            .region(Region.of("auto"))
+            .s3Configuration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
+            .build();
+
+    private final AwsCredentialsProvider credentials = StaticCredentialsProvider.create(
+            AwsBasicCredentials.create("test-key", "test-secret"));
+
     @BeforeEach
     void setUp() {
         properties.setBucket(BUCKET);
+        properties.setRegion("auto");
         properties.setUploadTtl(Duration.ofMinutes(5));
         properties.setDownloadTtl(Duration.ofMinutes(15));
-        storage = new S3ObjectStorage(s3Client, s3Presigner, properties);
+        properties.setDownloadCacheWindow(Duration.ofSeconds(450));
+        storage = new S3ObjectStorage(s3Client, s3Presigner, s3Utilities, credentials,
+                properties, clock);
+    }
+
+    private String queryParam(String url, String name) {
+        return java.util.Arrays.stream(url.substring(url.indexOf('?') + 1).split("&"))
+                .filter(pair -> pair.startsWith(name + "="))
+                .map(pair -> pair.substring(name.length() + 1))
+                .findFirst().orElse(null);
     }
 
     private void stubPutPresign() throws Exception {
@@ -101,19 +151,92 @@ class S3ObjectStorageTest {
     }
 
     @Test
-    void presignDownload_signsTheKeyForTheDownloadTtl() throws Exception {
-        PresignedGetObjectRequest signed = mock(PresignedGetObjectRequest.class);
-        when(signed.url()).thenReturn(URI.create("https://bucket.example/get").toURL());
-        when(s3Presigner.presignGetObject(any(GetObjectPresignRequest.class))).thenReturn(signed);
+    void presignDownload_signsTheKeyForTheDownloadTtl() {
+        String url = storage.presignDownload(KEY);
+
+        assertThat(url).startsWith("https://bucket.example/" + BUCKET + "/" + KEY + "?");
+        assertThat(queryParam(url, "X-Amz-Expires")).isEqualTo("900");
+        assertThat(queryParam(url, "X-Amz-Signature")).isNotBlank();
+        // The presigner signs uploads only: it cannot be told when to date a signature, which is
+        // the whole reason a download is signed here instead.
+        verifyNoInteractions(s3Presigner);
+    }
+
+    @Test
+    void presignDownload_isDatedToTheStartOfItsWindow() {
+        now = Instant.parse("2026-12-08T12:03:21Z");
 
         String url = storage.presignDownload(KEY);
 
-        ArgumentCaptor<GetObjectPresignRequest> request =
-                ArgumentCaptor.forClass(GetObjectPresignRequest.class);
-        verify(s3Presigner).presignGetObject(request.capture());
-        assertThat(request.getValue().getObjectRequest().key()).isEqualTo(KEY);
-        assertThat(request.getValue().signatureDuration()).isEqualTo(Duration.ofMinutes(15));
-        assertThat(url).isEqualTo("https://bucket.example/get");
+        Instant signedAt = Instant.from(
+                DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
+                        .parse(queryParam(url, "X-Amz-Date")));
+        // On a window boundary and not after now: that is what makes two callers agree without
+        // anything being remembered between their calls.
+        assertThat(signedAt.getEpochSecond() % 450).isZero();
+        assertThat(signedAt).isBeforeOrEqualTo(now);
+    }
+
+    @Test
+    void presignDownload_twiceInsideOneWindow_isTheSameUrl() {
+        String first = storage.presignDownload(KEY);
+        now = now.plusSeconds(449);
+        String second = storage.presignDownload(KEY);
+
+        // Byte-identical is the whole point: a URL that differs per call can never be a cache hit.
+        assertThat(second).isEqualTo(first);
+    }
+
+    @Test
+    void presignDownload_pastTheWindow_isADifferentUrl() {
+        String first = storage.presignDownload(KEY);
+        now = now.plusSeconds(451);
+        String second = storage.presignDownload(KEY);
+
+        assertThat(second).isNotEqualTo(first);
+    }
+
+    @Test
+    void presignDownload_differentKeysInOneWindow_signDifferently() {
+        String one = storage.presignDownload(KEY);
+        String other = storage.presignDownload("task-photo/other.png");
+
+        assertThat(other).isNotEqualTo(one);
+    }
+
+    @Test
+    void presignDownload_carriesAPrivateMaxAgeThatOutlivesNoSignature() {
+        String url = storage.presignDownload(KEY);
+
+        // Worst case, a URL is handed out a whole window after it was dated, so the max-age a
+        // browser is told must be what is left then - never the full TTL.
+        long maxAge = properties.getDownloadTtl().toSeconds()
+                - properties.getDownloadCacheWindow().toSeconds();
+        assertThat(url).contains("response-cache-control=private%2C%20max-age%3D" + maxAge);
+        assertThat(maxAge).isLessThanOrEqualTo(
+                properties.getDownloadTtl().toSeconds()
+                        - properties.getDownloadCacheWindow().toSeconds());
+    }
+
+    @Test
+    void presignDownload_signsTheCacheControlRatherThanAppendingIt() {
+        String url = storage.presignDownload(KEY);
+
+        // Inside the signature, so nothing can be bolted on afterwards: an appended parameter
+        // makes the bucket answer 403, which is why an ETag cannot be carried this way.
+        assertThat(queryParam(url, "X-Amz-SignedHeaders")).isNotBlank();
+        assertThat(url.indexOf("response-cache-control"))
+                .isLessThan(url.indexOf("X-Amz-Signature"));
+    }
+
+    @Test
+    void construction_aWindowAsLongAsTheTtl_isRefused() {
+        properties.setDownloadCacheWindow(Duration.ofMinutes(15));
+
+        assertThatThrownBy(() -> new S3ObjectStorage(s3Client, s3Presigner, s3Utilities,
+                credentials, properties, clock))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("must be under");
     }
 
     @Test

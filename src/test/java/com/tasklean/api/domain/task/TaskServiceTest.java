@@ -28,6 +28,7 @@ import com.tasklean.api.domain.task.dto.TaskCreateRequest;
 import com.tasklean.api.domain.task.dto.TaskNameQueryRequest;
 import com.tasklean.api.domain.task.dto.TaskNameResponse;
 import com.tasklean.api.domain.task.dto.TaskUpdateRequest;
+import com.tasklean.api.domain.upload.PhotoUrls;
 import com.tasklean.api.domain.upload.UploadService;
 import com.tasklean.api.domain.user.User;
 import org.junit.jupiter.api.Test;
@@ -88,6 +89,9 @@ class TaskServiceTest {
     private AuditLogService auditLogService;
     @Mock
     private UploadService uploadService;
+
+    @Mock
+    private PhotoUrls photoUrls;
     @Spy
     private Clock clock = Clock.systemUTC();
     @InjectMocks
@@ -200,6 +204,34 @@ class TaskServiceTest {
         assertThat(page.getSize()).isEqualTo(20);
         assertThat(page.getTotalPages()).isEqualTo(1);
         assertThat(page.getTotalTasks()).isEqualTo(1);
+    }
+
+    @Test
+    void getBoard_aPageOfTasks_signsEveryPictureInOneLookup() {
+        householdExists();
+        Task withPhoto = task();
+        withPhoto.setPhotoUid("upl-1");
+        Task second = task();
+        second.setIdTask(2L);
+        second.setPhotoUid("upl-2");
+        when(photoUrls.signedUrls(List.of("upl-1", "upl-2"), 10L))
+                .thenReturn(Map.of("upl-1", "https://one", "upl-2", "https://two"));
+
+        TaskBoardPage page = board(withPhoto, second);
+
+        // One lookup for the page, and the URL rides on the answer so the client needs no
+        // second call per picture.
+        assertThat(page.getItems()).extracting(TaskResponse::getPhotoSignedUrl)
+                .containsExactly("https://one", "https://two");
+    }
+
+    @Test
+    void getBoard_aChoreWithNoPicture_carriesNoSignedUrl() {
+        householdExists();
+
+        TaskBoardPage page = board(task());
+
+        assertThat(page.getItems().getFirst().getPhotoSignedUrl()).isNull();
     }
 
     @Test

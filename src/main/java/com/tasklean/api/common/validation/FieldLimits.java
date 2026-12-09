@@ -88,6 +88,12 @@ public final class FieldLimits {
      */
     public static final long IMAGE_BYTES = 5L * 1024 * 1024;
 
+    /**
+     * How many images one call may ask for read URLs for. Sized by the biggest screen there is:
+     * a board page of 100 chores, plus the distinct avatars on it, is one call rather than two.
+     */
+    public static final int SIGN_BATCH = 128;
+
     /** The per-login nonce secret the frontend generates and we only hash. */
     public static final int NONCE = 256;
 

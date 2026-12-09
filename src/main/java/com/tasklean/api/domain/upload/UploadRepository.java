@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -18,6 +19,8 @@ import java.util.Optional;
 public interface UploadRepository extends JpaRepository<Upload, Long> {
 
     Optional<Upload> findByUid(String uid);
+
+    List<Upload> findByUidIn(Collection<String> uids);
 
     /**
      * Finds uploads whose object nothing points at: one signed for but never attached, and one that

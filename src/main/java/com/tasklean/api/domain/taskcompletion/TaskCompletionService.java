@@ -9,6 +9,7 @@ import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditChanges;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.upload.PhotoUrls;
 import com.tasklean.api.domain.upload.UploadService;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
@@ -33,6 +34,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -54,6 +56,7 @@ public class TaskCompletionService {
     private final KeysetCursor keysetCursor;
     private final AuditLogService auditLogService;
     private final UploadService uploadService;
+    private final PhotoUrls photoUrls;
     private final Clock clock;
 
     /**
@@ -116,8 +119,15 @@ public class TaskCompletionService {
                         after.id(), Limit.of(limit + 1));
         List<TaskCompletion> items = read.size() > limit ? read.subList(0, limit) : read;
 
+        // One lookup for the page, like the board's: a history of proof photos is one query.
+        Map<String, String> photos = photoUrls.signedUrls(
+                items.stream().map(TaskCompletion::getCompletionPhotoUid).toList(),
+                task.getGroup().getIdGroup());
         return TaskHistoryPage.builder()
-                .items(items.stream().map(TaskCompletionResponse::from).toList())
+                .items(items.stream()
+                        .map(item -> TaskCompletionResponse.from(
+                                item, photos.get(item.getCompletionPhotoUid())))
+                        .toList())
                 .nextCursor(read.size() > limit
                         ? keysetCursor.encode(items.getLast().getDateCompleted(),
                                 items.getLast().getIdTaskCompletion())
@@ -134,7 +144,8 @@ public class TaskCompletionService {
      * @throws ResourceNotFoundException if there is no such active instance
      */
     public TaskCompletionResponse getCompletion(String uid) {
-        return TaskCompletionResponse.from(active(uid));
+        TaskCompletion completion = active(uid);
+        return TaskCompletionResponse.from(completion, photoUrlFor(completion));
     }
 
     /**
@@ -200,7 +211,8 @@ public class TaskCompletionService {
             // hands like any other, and one act must not be audited down only one of its paths.
             auditHandedBack(saved, idOf(doer));
         }
-        return TaskCompletionResponse.withTaskState(completion, saved.getStatus(), saved.getNextDueDate());
+        return TaskCompletionResponse.withTaskState(completion, saved.getStatus(),
+                saved.getNextDueDate(), photoUrlFor(completion));
     }
 
     private TaskCompletionResponse recordRound(String taskUid, TaskOutcome outcome, String note,
@@ -279,7 +291,15 @@ public class TaskCompletionService {
             // round would otherwise file an entry saying so, for ever, on an append-only trail.
             auditHandedBack(saved, caller.getIdGroupMember());
         }
-        return TaskCompletionResponse.withTaskState(completion, saved.getStatus(), saved.getNextDueDate());
+        return TaskCompletionResponse.withTaskState(completion, saved.getStatus(),
+                saved.getNextDueDate(), photoUrlFor(completion));
+    }
+
+    // The household comes off the chore the round belongs to: the read is already authorized for
+    // it, and matching it is what keeps a pointer somewhere else from being signed.
+    private String photoUrlFor(TaskCompletion completion) {
+        return photoUrls.signedUrl(completion.getCompletionPhotoUid(),
+                completion.getTask().getGroup().getIdGroup());
     }
 
     private void requireNotArchived(Task task) {

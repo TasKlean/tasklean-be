@@ -6,8 +6,8 @@
     "version" : "0.0.1-SNAPSHOT"
   },
   "servers" : [ {
-    "url" : "/",
-    "description" : "Relative to the host serving this API"
+    "description" : "Relative to the host serving this API",
+    "url" : "/"
   } ],
   "security" : [ {
     "bearerAuth" : [ ]
@@ -3789,6 +3789,52 @@
         "tags" : [ "Uploads" ]
       }
     },
+    "/api/uploads/batch" : {
+      "post" : {
+        "description" : "Signs short-lived URLs for reading several uploaded images, for the ones the caller is\n allowed to see. A uid they may not read, or that no longer has an object behind it, is left\n out of the answer rather than refusing the batch.\n\n <p>A POST because the uids travel in a body: a read, but one with a list as its input. The\n endpoint admits any authenticated caller, since whether each image is theirs differs per row\n and a <code>@PreAuthorize</code> is one boolean that cannot narrow what comes back.",
+        "operationId" : "getUrls",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SignedUrlsRequest"
+              }
+            }
+          },
+          "description" : "the uids to sign for",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseSignedUrlsResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with a URL per uid that could be signed, and their shared lifetime"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Signs short-lived URLs for reading several uploaded images, for the ones the caller is\n allowed to see",
+        "tags" : [ "Uploads" ]
+      }
+    },
     "/api/uploads/{uid}" : {
       "get" : {
         "description" : "Signs a short-lived URL for reading an uploaded image, for a caller allowed to see the thing\n it belongs to.",
@@ -4676,6 +4722,24 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/SignedUrlResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "ApiResponseSignedUrlsResponse" : {
+        "type" : "object",
+        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/SignedUrlsResponse"
           },
           "message" : {
             "type" : "string"
@@ -5823,6 +5887,40 @@
           }
         }
       },
+      "SignedUrlsRequest" : {
+        "type" : "object",
+        "description" : "The images a caller wants read URLs for. Bounded rather than open-ended: one screen's worth is\n the point, and a cap makes an absurd batch a 400 before anything is signed.",
+        "properties" : {
+          "uids" : {
+            "type" : "array",
+            "description" : "The uploads' public uids. Repeats are signed once; nothing is promised about order.",
+            "items" : {
+              "type" : "string",
+              "maxLength" : 100,
+              "minLength" : 1
+            },
+            "maxItems" : 128,
+            "minItems" : 1
+          }
+        },
+        "required" : [ "uids" ]
+      },
+      "SignedUrlsResponse" : {
+        "type" : "object",
+        "description" : "Read URLs for several images at once, by uid. Every URL in one answer was signed together, so\n they share the one lifetime rather than carrying it each.\n\n <p>A uid that could not be signed for is simply absent - unknown, swept and not-the-caller's all\n look the same, so a batch cannot be used to find out which.",
+        "properties" : {
+          "expiresInSeconds" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "urls" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
       "SkipTaskRequest" : {
         "type" : "object",
         "properties" : {
@@ -5968,6 +6066,10 @@
           "outcome" : {
             "type" : "string",
             "enum" : [ "DONE", "SKIPPED", "MISSED" ]
+          },
+          "photoSignedUrl" : {
+            "type" : "string",
+            "description" : "A short-lived URL the proof picture can be read from, signed into this answer because the\n read that produced it already proved the right to see it. Null where there is none, or\n where it could not be signed. Never stored - it expires."
           },
           "taskName" : {
             "type" : "string"
@@ -6156,6 +6258,10 @@
           "overdue" : {
             "type" : "boolean",
             "description" : "Derived, never stored: a stored flag is wrong from the due moment until something writes."
+          },
+          "photoSignedUrl" : {
+            "type" : "string",
+            "description" : "A short-lived URL the picture can be read from, signed into this answer because the read\n that produced it already proved the right to see it. Null where there is no picture, or\n where it could not be signed. Never stored - it expires."
           },
           "photoUid" : {
             "type" : "string"

@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>4.1.0</version>
+		<version>4.1.3</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.tasklean</groupId>
@@ -30,162 +30,217 @@
 		<java.version>21</java.version>
 		<!-- The runtime library and its annotation processor must be the same version, or the
 		     retained Javadoc is not found and descriptions silently disappear from the spec. -->
-		<therapi.version>0.15.0</therapi.version>
-		<awssdk.version>2.57.8</awssdk.version>
+		<therapi.version>0.16.0</therapi.version>
+		<awssdk.version>2.60.2</awssdk.version>
+		<!-- Ahead of the Boot parent, which still pins the versions these fixed. Each is a published
+		     fix for what the parent chose, so drop the override once a parent release carries it:
+		     hibernate 7.4.17 fixed a SQL injection (CVE-2026-133442), pgjdbc 42.7.15 the quoting and
+		     TLS batch (CVE-2026-134841..848), tomcat 11.0.29 CVE-2026-118028, and logback 1.6 the
+		     MDC-into-file-path traversal (CVE-2026-19880, CVE-2026-104721). -->
+		<hibernate.version>7.4.18.Final</hibernate.version>
+		<postgresql.version>42.7.15</postgresql.version>
+		<tomcat.version>11.0.30</tomcat.version>
+		<commons-codec.version>1.23.0</commons-codec.version>
+		<logback.version>1.6.8</logback.version>
+		<!-- The three jjwt artifacts are one library split up; they must move together. -->
+		<jjwt.version>0.13.0</jjwt.version>
 		<sonar.organization>tasklean</sonar.organization>
 		<sonar.host.url>https://sonarcloud.io</sonar.host.url>
 		<sonar.projectKey>TasKlean_tasklean-be</sonar.projectKey>
 		<sonar.coverage.jacoco.xmlReportPaths>target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
 		<!-- Wiring/data with no branching logic to unit-test: DTOs, config, the main class. -->
 		<sonar.coverage.exclusions>**/dto/**,**/config/**,**/*Application.java</sonar.coverage.exclusions>
+		<!-- Empty so surefire's @{argLine} still resolves with jacoco skipped; prepare-agent
+		     appends its agent to whatever this holds. -->
+		<argLine/>
 	</properties>
 	<dependencies>
+		<!-- The one public actuator endpoint, /actuator/health, for the host's uptime check. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-actuator</artifactId>
 		</dependency>
+		<!-- JPA and Hibernate: every entity and repository under domain/. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-data-jpa</artifactId>
 		</dependency>
+		<!-- Runs the versioned migrations in db/migration before the context opens. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-flyway</artifactId>
 		</dependency>
+		<!-- The stateless JWT filter chain, method security and BCrypt. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security</artifactId>
 		</dependency>
+		<!-- Bean Validation on request DTOs, so a bad body is a 400 and never reaches a service. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-validation</artifactId>
 		</dependency>
+		<!-- The servlet stack and the embedded Tomcat the API is served on. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
+		<!-- SMTP transport behind EmailService; Mailpit in dev, a real provider in prod. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-mail</artifactId>
 		</dependency>
+		<!-- Flyway's Postgres support, which it ships per database rather than in its core. -->
 		<dependency>
 			<groupId>org.flywaydb</groupId>
 			<artifactId>flyway-database-postgresql</artifactId>
 		</dependency>
 
+		<!-- Dev restarts; runtime and optional so it is never repackaged into the prod jar. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-devtools</artifactId>
 			<scope>runtime</scope>
 			<optional>true</optional>
 		</dependency>
+		<!-- The Postgres JDBC driver: runtime scope, since no code imports it. -->
 		<dependency>
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- Getters, builders and @RequiredArgsConstructor injection; compile-time only. -->
 		<dependency>
 			<groupId>org.projectlombok</groupId>
 			<artifactId>lombok</artifactId>
 			<optional>true</optional>
 		</dependency>
+		<!-- Signs and parses the access token; the API half is all that code imports. -->
 		<dependency>
 			<groupId>io.jsonwebtoken</groupId>
 			<artifactId>jjwt-api</artifactId>
-			<version>0.12.6</version>
+			<version>${jjwt.version}</version>
 		</dependency>
+		<!-- jjwt's implementation, found by service lookup rather than imported, hence runtime. -->
 		<dependency>
 			<groupId>io.jsonwebtoken</groupId>
 			<artifactId>jjwt-impl</artifactId>
-			<version>0.12.6</version>
+			<version>${jjwt.version}</version>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- jjwt's JSON codec for token claims, also loaded rather than imported. -->
 		<dependency>
 			<groupId>io.jsonwebtoken</groupId>
 			<artifactId>jjwt-jackson</artifactId>
-			<version>0.12.6</version>
+			<version>${jjwt.version}</version>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- The token buckets behind RateLimitFilter; the jdk17 artifact is the modern build. -->
 		<dependency>
 			<groupId>com.bucket4j</groupId>
 			<artifactId>bucket4j_jdk17-core</artifactId>
-			<version>8.14.0</version>
+			<version>8.23.0</version>
 		</dependency>
+		<!-- Holds those buckets in memory behind the BucketRegistry port, the Redis seam. -->
 		<dependency>
 			<groupId>com.github.ben-manes.caffeine</groupId>
 			<artifactId>caffeine</artifactId>
 		</dependency>
-		<!-- Google ID-token verification for "Sign in with Google" (GoogleIdTokenVerifier). -->
+		<!-- GoogleIdTokenVerifier, the whole of what "Sign in with Google" needs server-side. -->
 		<dependency>
 			<groupId>com.google.api-client</groupId>
 			<artifactId>google-api-client</artifactId>
-			<version>2.7.2</version>
+			<version>2.9.3</version>
 		</dependency>
-		<!-- InetAddresses.isInetAddress for validating client-supplied IP literals: parses
-		     literals only, so a crafted value can never reach a DNS resolver. Already present
-		     transitively via google-api-client; declared so we do not depend on that. -->
+		<!-- InetAddresses.isInetAddress: parses an IP literal only, so a crafted value never reaches a resolver. -->
 		<dependency>
 			<groupId>com.google.guava</groupId>
 			<artifactId>guava</artifactId>
-			<version>33.7.1-jre</version>
+			<version>33.8.0-jre</version>
 		</dependency>
-		<!-- RFC 6238 TOTP (authenticator-app two-factor codes). Kotlin library, used only
-		     behind the TwoFactorProvider port so a hosted factor service can replace it. -->
+		<!-- RFC 6238 TOTP codes, used only behind the TwoFactorProvider port. -->
 		<dependency>
 			<groupId>com.atlassian</groupId>
 			<artifactId>onetime</artifactId>
 			<version>2.2.0</version>
 		</dependency>
-		<!-- S3 API for the image bucket, and the presigner (same artifact) that signs the URLs the
-		     browser uses directly, so image bytes never pass through this process. Used only behind
-		     the ObjectStorage port, so the bucket (Cloudflare R2 in prod, LocalStack in dev) is env
-		     config and never a code branch. -->
+		<!-- The S3 client and presigner behind the ObjectStorage port, so image bytes skip this process. -->
 		<dependency>
 			<groupId>software.amazon.awssdk</groupId>
 			<artifactId>s3</artifactId>
 			<version>${awssdk.version}</version>
 		</dependency>
-		<!-- OpenAPI 3 spec generation + Swagger UI. The 3.x line tracks Spring Boot 4.x. -->
+		<!-- Generates docs/openapi.json and serves Swagger UI; the 3.x line tracks Boot 4.x. -->
 		<dependency>
 			<groupId>org.springdoc</groupId>
 			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-			<version>3.1.1</version>
+			<version>3.2.1</version>
 		</dependency>
-		<!-- Retains Javadoc at runtime so springdoc can use it for operation and schema
-		     descriptions, instead of duplicating that prose in @Operation annotations.
-		     Nothing imports it; it is read reflectively, hence runtime scope. -->
+		<!-- Keeps Javadoc readable at runtime so springdoc describes the spec from it, not annotations. -->
 		<dependency>
 			<groupId>com.github.therapi</groupId>
 			<artifactId>therapi-runtime-javadoc</artifactId>
 			<version>${therapi.version}</version>
 			<scope>runtime</scope>
 		</dependency>
+
+		<!-- JPA test support, which the lazy-fetch contract test reads the metamodel through. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-data-jpa-test</artifactId>
 			<scope>test</scope>
+			<exclusions>
+				<!-- Pulls in an unmaintained JSON parser nothing here asserts with: no test uses
+				     JSONAssert or content().json(), the comparisons being AssertJ and jsonPath. -->
+				<exclusion>
+					<groupId>org.skyscreamer</groupId>
+					<artifactId>jsonassert</artifactId>
+				</exclusion>
+			</exclusions>
 		</dependency>
+		<!-- Flyway test support, so a test context can migrate a schema. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-flyway-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!-- Security test support: the injected caller every *SecurityTest asserts against. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!-- A real validator in tests, which is how a field's bounds are provable end to end. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-validation-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!-- MockMvc and @WebMvcTest, the slices that assert endpoint authorization. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!-- Already transitive; declared because surefire names its jar for the -javaagent. -->
+		<dependency>
+			<groupId>org.mockito</groupId>
+			<artifactId>mockito-core</artifactId>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
+
+	<dependencyManagement>
+		<dependencies>
+			<!-- Mockito's instantiator, pinned past its own choice: 3.6 fixed a cache keyed on class
+			     name (CVE-2026-116486). Test-only, so drop this once mockito ships 3.6 itself. -->
+			<dependency>
+				<groupId>org.objenesis</groupId>
+				<artifactId>objenesis</artifactId>
+				<version>3.6</version>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
 
 	<build>
 		<plugins>
@@ -257,8 +312,33 @@
 				</executions>
 			</plugin>
 			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-dependency-plugin</artifactId>
+				<executions>
+					<execution>
+						<!-- Resolves every dependency's jar to a property, which is the only way to
+						     name mockito's jar on the command line below. -->
+						<goals>
+							<goal>properties</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<!-- Mockito loads itself as an agent when it is not given one, which a future JDK
+					     will refuse. @{argLine} is late replacement, keeping jacoco's own agent. -->
+					<argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>
+				</configuration>
+			</plugin>
+			<plugin>
 				<groupId>org.jacoco</groupId>
 				<artifactId>jacoco-maven-plugin</artifactId>
+				<!-- Pinned: unversioned, the build takes whatever release is newest and coverage
+				     tooling changes under us. -->
+				<version>0.8.16</version>
 				<executions>
 					<execution>
 						<id>prepare-agent</id>

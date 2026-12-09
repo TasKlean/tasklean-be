@@ -1,5 +1,6 @@
 package com.tasklean.api.domain.upload;
 
+import com.tasklean.api.auth.jwt.AuthPrincipal;
 import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.common.storage.ObjectStorage;
@@ -12,6 +13,7 @@ import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.task.Task;
 import com.tasklean.api.domain.task.TaskRepository;
 import com.tasklean.api.domain.user.UserRepository;
+import com.tasklean.api.domain.user.UserRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,13 +23,18 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -44,6 +51,9 @@ class UploadServiceTest {
 
     @Mock
     private TaskRepository taskRepository;
+
+    @Mock
+    private UploadVisibility uploadVisibility;
 
     @Mock
     private ObjectStorage objectStorage;
@@ -65,7 +75,7 @@ class UploadServiceTest {
         storageProperties.setUploadTtl(Duration.ofMinutes(5));
         storageProperties.setDownloadTtl(Duration.ofMinutes(15));
         uploadService = new UploadService(uploadRepository, groupRepository, userRepository,
-                taskRepository, objectStorage, storageProperties, Clock.systemUTC());
+                taskRepository, uploadVisibility, objectStorage, storageProperties, Clock.systemUTC());
     }
 
     private void stubTargetAndSave() {
@@ -229,6 +239,78 @@ class UploadServiceTest {
 
         assertThatThrownBy(() -> uploadService.downloadUrl(UPLOAD_UID))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    // --- downloadUrls ---
+
+    private static final AuthPrincipal CALLER =
+            new AuthPrincipal(USER_ID, USER_UID, "user@example.com", UserRole.USER);
+
+    private static Upload photoOf(String uid, Long groupId) {
+        return Upload.builder().uid(uid).storageKey(uid + ".png")
+                .status(UploadStatus.ATTACHED).purpose(UploadPurpose.GROUP_PHOTO)
+                .userId(USER_ID).groupId(groupId)
+                .build();
+    }
+
+    // The real audience rather than a stubbed verdict: what the narrowing does with it is the
+    // thing under test, and UploadVisibilityTest owns how it is resolved.
+    private void callerReaches(Long... groupIds) {
+        when(uploadVisibility.audienceFor(anyCollection(), any()))
+                .thenReturn(new UploadVisibility.Audience(USER_ID, false, Set.of(groupIds), Set.of()));
+    }
+
+    @Test
+    void downloadUrls_signsOnlyTheImagesTheCallerMayRead() {
+        when(uploadRepository.findByUidIn(any()))
+                .thenReturn(List.of(photoOf("a", GROUP_ID), photoOf("b", 99L)));
+        callerReaches(GROUP_ID);
+        when(objectStorage.presignDownload("a.png")).thenReturn("https://bucket/a");
+
+        var response = uploadService.downloadUrls(List.of("a", "b"), CALLER);
+
+        // Left out rather than refused: unknown, swept and somebody else's all look alike, so a
+        // batch cannot be turned into a list of which uids exist.
+        assertThat(response.getUrls()).containsExactly(entry("a", "https://bucket/a"));
+        assertThat(response.getExpiresInSeconds()).isEqualTo(900);
+        verify(objectStorage, never()).presignDownload("b.png");
+    }
+
+    @Test
+    void downloadUrls_sweptUpload_isLeftOutRatherThanFailingTheBatch() {
+        Upload swept = photoOf("b", GROUP_ID);
+        swept.setStatus(UploadStatus.DELETED);
+        when(uploadRepository.findByUidIn(any()))
+                .thenReturn(List.of(photoOf("a", GROUP_ID), swept));
+        callerReaches(GROUP_ID);
+        when(objectStorage.presignDownload("a.png")).thenReturn("https://bucket/a");
+
+        // The object is already gone, so a URL for it would only 404 at the bucket.
+        assertThat(uploadService.downloadUrls(List.of("a", "b"), CALLER).getUrls())
+                .containsOnlyKeys("a");
+    }
+
+    @Test
+    void downloadUrls_sameUidTwice_isLookedUpOnce() {
+        when(uploadRepository.findByUidIn(any())).thenReturn(List.of(photoOf("a", GROUP_ID)));
+        callerReaches(GROUP_ID);
+        when(objectStorage.presignDownload("a.png")).thenReturn("https://bucket/a");
+
+        uploadService.downloadUrls(List.of("a", "a", "a"), CALLER);
+
+        verify(uploadRepository).findByUidIn(argThat(uids -> uids.size() == 1));
+    }
+
+    @Test
+    void downloadUrls_nothingReadable_isAnEmptyAnswerRatherThanAnError() {
+        when(uploadRepository.findByUidIn(any())).thenReturn(List.of());
+        callerReaches();
+
+        var response = uploadService.downloadUrls(List.of("a"), CALLER);
+
+        assertThat(response.getUrls()).isEmpty();
+        assertThat(response.getExpiresInSeconds()).isEqualTo(900);
+        verify(objectStorage, never()).presignDownload(anyString());
     }
 
     // --- attachGroupPhoto ---

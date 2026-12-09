@@ -1,5 +1,6 @@
 package com.tasklean.api.domain.upload;
 
+import com.tasklean.api.auth.jwt.AuthPrincipal;
 import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.ErrorMessages;
 import com.tasklean.api.common.exception.InvalidRequestException;
@@ -12,6 +13,7 @@ import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.task.Task;
 import com.tasklean.api.domain.task.TaskRepository;
 import com.tasklean.api.domain.upload.dto.SignedUrlResponse;
+import com.tasklean.api.domain.upload.dto.SignedUrlsResponse;
 import com.tasklean.api.domain.upload.dto.UploadRequest;
 import com.tasklean.api.domain.upload.dto.UploadResponse;
 import com.tasklean.api.domain.user.User;
@@ -23,7 +25,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -41,6 +49,7 @@ public class UploadService {
     private final GroupRepository groupRepository;
     private final UserRepository userRepository;
     private final TaskRepository taskRepository;
+    private final UploadVisibility uploadVisibility;
     private final ObjectStorage objectStorage;
     private final StorageProperties storageProperties;
     private final Clock clock;
@@ -102,6 +111,43 @@ public class UploadService {
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.UPLOAD_NOT_FOUND));
         return SignedUrlResponse.builder()
                 .url(objectStorage.presignDownload(upload.getStorageKey()))
+                .expiresInSeconds(storageProperties.getDownloadTtl().toSeconds())
+                .build();
+    }
+
+    /**
+     * Signs a read URL for each of several images at once, so one screen's worth of pictures is
+     * one call rather than one call per picture.
+     *
+     * <p>A uid the caller may not read is left out rather than refused, and so is one that is
+     * unknown or already swept: all three look alike, so a batch cannot be turned into a list of
+     * which uids exist. The authorization is row-level, which is why it narrows here rather than
+     * gating the endpoint.
+     *
+     * @param uids   the uploads' public uids, repeats and all
+     * @param caller the authenticated caller
+     * @return a URL per uid that could be signed, and how long they stay valid
+     */
+    public SignedUrlsResponse downloadUrls(Collection<String> uids, AuthPrincipal caller) {
+        Set<String> wanted = new LinkedHashSet<>(uids);
+        // The sweeper deletes the object before marking the row, so a DELETED upload has nothing
+        // behind it - the same reason the single read refuses one.
+        List<Upload> found = uploadRepository.findByUidIn(wanted).stream()
+                .filter(upload -> upload.getStatus() != UploadStatus.DELETED)
+                .toList();
+        UploadVisibility.Audience audience = uploadVisibility.audienceFor(found, caller);
+
+        Map<String, String> urls = new LinkedHashMap<>();
+        for (Upload upload : found) {
+            if (audience.allows(upload)) {
+                urls.put(upload.getUid(), objectStorage.presignDownload(upload.getStorageKey()));
+            }
+        }
+
+        // Counts alone: a signed URL is a credential, and a hundred uids is noise on every line.
+        log.info("Upload urls signed: asked={} signed={}", wanted.size(), urls.size());
+        return SignedUrlsResponse.builder()
+                .urls(urls)
                 .expiresInSeconds(storageProperties.getDownloadTtl().toSeconds())
                 .build();
     }
