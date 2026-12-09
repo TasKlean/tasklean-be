@@ -1,6 +1,6 @@
 # TasKlean API
 
-Backend for [TasKlean](https://tasklean.app) - a group task tracker. Create a group, invite members, add and edit tasks, assign them, and keep track of who actually did what.
+Backend for [TasKlean](https://github.com/TasKlean) - a group task tracker. Create a group, invite members, add and edit tasks, assign them, and keep track of who actually did what.
 
 [![CI](https://github.com/TasKlean/tasklean-be/actions/workflows/ci-staging.yml/badge.svg)](https://github.com/TasKlean/tasklean-be/actions/workflows/ci-staging.yml)
 [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=TasKlean_tasklean-be&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=TasKlean_tasklean-be)
