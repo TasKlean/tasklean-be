@@ -2792,18 +2792,8 @@
     },
     "/api/notifications" : {
       "get" : {
-        "description" : "Lists a user's notifications, newest first.",
-        "operationId" : "getNotificationsByUser",
-        "parameters" : [ {
-          "description" : "the user id",
-          "in" : "query",
-          "name" : "userId",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
+        "description" : "Lists the caller's notifications, newest first.",
+        "operationId" : "getMyNotifications",
         "responses" : {
           "200" : {
             "content" : {
@@ -2813,10 +2803,7 @@
                 }
               }
             },
-            "description" : "<code>200 OK</code> with the notifications"
-          },
-          "400" : {
-            "$ref" : "#/components/responses/BadRequest"
+            "description" : "<code>200 OK</code> with the caller's notifications"
           },
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
@@ -2831,24 +2818,14 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Lists a user's notifications, newest first.",
+        "summary" : "Lists the caller's notifications, newest first.",
         "tags" : [ "Notifications" ]
       }
     },
     "/api/notifications/unread" : {
       "get" : {
-        "description" : "Lists a user's unread notifications, newest first.",
-        "operationId" : "getUnreadNotifications",
-        "parameters" : [ {
-          "description" : "the user id",
-          "in" : "query",
-          "name" : "userId",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
+        "description" : "Lists the caller's unread notifications, newest first.",
+        "operationId" : "getMyUnreadNotifications",
         "responses" : {
           "200" : {
             "content" : {
@@ -2858,10 +2835,7 @@
                 }
               }
             },
-            "description" : "<code>200 OK</code> with the unread notifications"
-          },
-          "400" : {
-            "$ref" : "#/components/responses/BadRequest"
+            "description" : "<code>200 OK</code> with the caller's unread notifications"
           },
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
@@ -2876,24 +2850,14 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Lists a user's unread notifications, newest first.",
+        "summary" : "Lists the caller's unread notifications, newest first.",
         "tags" : [ "Notifications" ]
       }
     },
     "/api/notifications/unread/count" : {
       "get" : {
-        "description" : "Returns a user's unread notification count.",
-        "operationId" : "getUnreadCount",
-        "parameters" : [ {
-          "description" : "the user id",
-          "in" : "query",
-          "name" : "userId",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
+        "description" : "Returns the caller's unread notification count.",
+        "operationId" : "getMyUnreadCount",
         "responses" : {
           "200" : {
             "content" : {
@@ -2903,10 +2867,7 @@
                 }
               }
             },
-            "description" : "<code>200 OK</code> with the count"
-          },
-          "400" : {
-            "$ref" : "#/components/responses/BadRequest"
+            "description" : "<code>200 OK</code> with the unread count"
           },
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
@@ -2921,13 +2882,13 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Returns a user's unread notification count.",
+        "summary" : "Returns the caller's unread notification count.",
         "tags" : [ "Notifications" ]
       }
     },
     "/api/notifications/{id}/read" : {
       "patch" : {
-        "description" : "Marks a notification as read.",
+        "description" : "Marks one of the caller's notifications as read.",
         "operationId" : "markAsRead",
         "parameters" : [ {
           "description" : "the notification id",
@@ -2966,7 +2927,7 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Marks a notification as read.",
+        "summary" : "Marks one of the caller's notifications as read.",
         "tags" : [ "Notifications" ]
       }
     },

@@ -1,16 +1,21 @@
 package com.tasklean.api.domain.notification;
 
+import com.tasklean.api.auth.jwt.AuthPrincipal;
 import com.tasklean.api.common.ApiResponse;
 import com.tasklean.api.domain.notification.dto.NotificationResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 /**
- * REST endpoints for notifications — list, list unread, unread count, and mark read.
+ * The caller's own in-app notifications — list, unread list, unread count and mark read. Every
+ * endpoint resolves the user from the JWT principal and takes no user identifier, so no caller can
+ * name another person's notifications.
  */
 @Tag(name = "Notifications", description = "In-app notifications for the signed-in user.")
 @RestController
@@ -21,46 +26,60 @@ public class NotificationController {
     private final NotificationService notificationService;
 
     /**
-     * Lists a user's notifications, newest first.
+     * Lists the caller's notifications, newest first.
      *
-     * @param userId the user id
-     * @return {@code 200 OK} with the notifications
+     * @param principal the authenticated caller
+     * @return {@code 200 OK} with the caller's notifications
      */
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
-    public ResponseEntity<ApiResponse<List<NotificationResponse>>> getNotificationsByUser(@RequestParam Long userId) {
-        return ResponseEntity.ok(ApiResponse.success(notificationService.getNotificationsByUser(userId)));
+    public ResponseEntity<ApiResponse<List<NotificationResponse>>> getMyNotifications(
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.success(
+                notificationService.getMyNotifications(principal.userId())));
     }
 
     /**
-     * Lists a user's unread notifications, newest first.
+     * Lists the caller's unread notifications, newest first.
      *
-     * @param userId the user id
-     * @return {@code 200 OK} with the unread notifications
+     * @param principal the authenticated caller
+     * @return {@code 200 OK} with the caller's unread notifications
      */
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/unread")
-    public ResponseEntity<ApiResponse<List<NotificationResponse>>> getUnreadNotifications(@RequestParam Long userId) {
-        return ResponseEntity.ok(ApiResponse.success(notificationService.getUnreadNotificationsByUser(userId)));
+    public ResponseEntity<ApiResponse<List<NotificationResponse>>> getMyUnreadNotifications(
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.success(
+                notificationService.getMyUnreadNotifications(principal.userId())));
     }
 
     /**
-     * Returns a user's unread notification count.
+     * Returns the caller's unread notification count.
      *
-     * @param userId the user id
-     * @return {@code 200 OK} with the count
+     * @param principal the authenticated caller
+     * @return {@code 200 OK} with the unread count
      */
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/unread/count")
-    public ResponseEntity<ApiResponse<Long>> getUnreadCount(@RequestParam Long userId) {
-        return ResponseEntity.ok(ApiResponse.success(notificationService.getUnreadCount(userId)));
+    public ResponseEntity<ApiResponse<Long>> getMyUnreadCount(
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.success(
+                notificationService.getMyUnreadCount(principal.userId())));
     }
 
     /**
-     * Marks a notification as read.
+     * Marks one of the caller's notifications as read.
      *
-     * @param id the notification id
+     * @param principal the authenticated caller
+     * @param id        the notification id
      * @return {@code 200 OK} with the updated notification
      */
+    @PreAuthorize("isAuthenticated()")
     @PatchMapping("/{id}/read")
-    public ResponseEntity<ApiResponse<NotificationResponse>> markAsRead(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.success(notificationService.markAsRead(id)));
+    public ResponseEntity<ApiResponse<NotificationResponse>> markAsRead(
+            @AuthenticationPrincipal AuthPrincipal principal,
+            @PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(
+                notificationService.markAsRead(principal.userId(), id)));
     }
 }
