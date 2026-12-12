@@ -20,6 +20,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * The caller's own notification configuration: which channels carry which events, when to stay
@@ -115,9 +116,9 @@ public class NotificationSettingsService {
     // A null flag is not an override, so an entry saying nothing is left out entirely: that is
     // what keeps the document sparse and the catalog the single source of a default.
     private <T> Map<String, ChannelOverride> keyed(List<T> overrides,
-                                                   java.util.function.Function<T, String> key,
-                                                   java.util.function.Function<T, Boolean> email,
-                                                   java.util.function.Function<T, Boolean> push) {
+                                                   Function<T, String> key,
+                                                   Function<T, Boolean> email,
+                                                   Function<T, Boolean> push) {
         if (overrides == null || overrides.isEmpty()) {
             return null;
         }
