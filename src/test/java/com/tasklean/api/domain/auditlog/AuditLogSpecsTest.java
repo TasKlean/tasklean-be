@@ -54,15 +54,15 @@ class AuditLogSpecsTest {
     }
 
     @Test
-    void after_always_tiesTheRowIdToTheTimestamp() {
+    void after_always_tiesTheUidToTheTimestamp() {
         LocalDateTime when = LocalDateTime.now(ZoneOffset.UTC);
 
-        AuditLogSpecs.after(when, 9L).toPredicate(root, query, cb);
+        AuditLogSpecs.after(when, "al-9").toPredicate(root, query, cb);
 
-        // Strictly older, or the same instant with a smaller id - an "older than" alone would
+        // Strictly older, or the same instant with a smaller uid - an "older than" alone would
         // drop or repeat entries written within the same instant.
         verify(cb).lessThan(root.get("dateCreated"), when);
-        verify(cb).lessThan(root.get("idAuditLog"), 9L);
+        verify(cb).lessThan(root.<String>get("uid"), "al-9");
         verify(cb).or(any(), any());
     }
 

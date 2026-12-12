@@ -390,11 +390,19 @@ read and undo one entry.
   the newest-entry test, so a refusal writes nothing. There is **no un-archive endpoint**, so this
   makes a round recorded in error on a chore that was then retired permanent - and it still counts
   toward that household's share.
-- **The history pages on `(date_completed, id_task_completion)`, not on the due date.** A keyset has to
+- **The history pages on `(date_completed, uid)`, not on the due date.** A keyset has to
   order by a column that **cannot be null**: comparing a null due date yields unknown, so every
   instance of an undated one-off was unreachable by any cursor - silently, with the page before it
   reporting no next page at all. The same three-valued-logic trap as `overdue` under *Reading the
-  board*, and worth treating as a pattern rather than two bugs. V34 carries the composite.
+  board*, and worth treating as a pattern rather than two bugs. V34 carried the composite, V42
+  rebuilt it on the uid.
+- **The resumed page compares the pair as a tuple**, `(dateCompleted, uid) < (:completedAt, :uid)`.
+  Hibernate emits a row constructor verbatim and Postgres pushes it into the **index condition**,
+  where the equivalent "older, or the same instant and a smaller uid" can only be a filter above
+  it - so that form re-walks every row between the start of the task's history and the cursor.
+  Measured at 200k rows: 18 buffers against 2579. Legal only because both columns are `NOT NULL`,
+  a tuple comparison against a null yielding unknown; and only available here because the finder is
+  HQL - the audit feed composes `Specification`s and the criteria API has no row constructor.
 - **Two finders, not one with a null guard.** An absent cursor must contribute no predicate, and
   Postgres refuses a bare `:param is null` outright (`could not determine data type of parameter $2`).
   The audit feed casts; here two typed queries are plainer than a cast.
@@ -440,14 +448,14 @@ Polymorphic via `entity_type` (VARCHAR) + `entity_id` (BIGINT) - string discrimi
 - `@PostFilter` can, and is wrong here on three counts: it loads the whole household's trail to hand a member three rows, costs a lookup per row for the *did I create this* test, and is incompatible with cursor paging - the `LIMIT` lands in SQL and the discarding happens after, so a page comes back short with no way to tell whether more exist.
 - Splitting the feed into an admin URL and a `/mine` URL would keep it declarative; weighed and rejected, because the narrowed query is identical either way (the split only relabels the filter as the endpoint's meaning) and every audit screen would branch on the caller's role.
 
-**Paging** - `AuditLogPage {items, nextCursor, total}`, keyset on `(date_created DESC, id_audit_log DESC)`.
+**Paging** - `AuditLogPage {items, nextCursor, total}`, keyset on `(date_created DESC, uid DESC)`.
 
-- An offset would shift rows between requests, and a trail grows at precisely the end an offset counts from. The row id is the tiebreak, or two entries written in the same instant repeat or are skipped.
-- `KeysetCursor` (in `common`, shared with a task's history) Base64-encodes that pair and refuses anything it did not issue with a 400 and `PAGE_CURSOR_INVALID` - decoding a corrupt cursor as "start again" would loop a retrying client over page one forever.
-- **Base64 is encoding, not secrecy**: the pair reads straight out of a cursor and a forged one is accepted. What makes that safe is that **authorization narrows the query before the keyset predicate is composed in**, so a forged cursor only repositions inside rows the caller may already read. What it does leak is platform-wide cardinality - any signed-in caller can decode a row id off their own feed - which is why the tiebreak is slated to move to the uid.
+- An offset would shift rows between requests, and a trail grows at precisely the end an offset counts from. The **uid** is the tiebreak, or two entries written in the same instant repeat or are skipped. A tiebreak needs only a total, stable order, so a random uid serves - it is compared only among rows sharing one identical timestamp, never across them.
+- `KeysetCursor` (in `common`, shared with a task's history) Base64-encodes that pair behind a **format marker** and refuses anything it did not issue with a 400 and `PAGE_CURSOR_INVALID` - decoding a corrupt cursor as "start again" would loop a retrying client over page one forever. The marker is what retires the previous shape safely: a row id reads as a perfectly valid uid, so without it a `timestamp|123` cursor would resume from a position no row occupies and quietly return the wrong page.
+- **Base64 is encoding, not secrecy**: the pair reads straight out of a cursor and a forged one is accepted. What makes that safe is that **authorization narrows the query before the keyset predicate is composed in**, so a forged cursor only repositions inside rows the caller may already read. It used to leak platform-wide cardinality, any signed-in caller being able to decode a row id off their own feed; V42 closed that by moving the tiebreak to the uid, which the feed already publishes.
 - The read asks for **one row more than the page holds**, so a `nextCursor` is handed out only when a further entry really exists rather than whenever a page came back full; the extra row is trimmed before the refs are resolved.
 - `total` is a second query, always answered, and on the narrowed path it counts **what that member may read** - a total over the whole trail would promise pages that never arrive.
-- V27's composites keep this cheap: the ordering comes out of the index, so a page costs its own rows and nothing more (measured at 200k rows: an index scan, no sort node). The narrowed path is dearer - Postgres builds the *what did I create* set as a hashed subplan, once per request rather than per row, and no index covers `(group_id, action, actor_user_id)`. Immaterial at household scale and deliberately left alone.
+- V27's composites supply the **ordering**, so no page ever sorts (measured at 200k rows: an index scan, no sort node). The keyset predicate itself is a different matter: written as "older, or the same instant and a smaller tiebreak", Postgres can only apply it as a **filter** above the index condition, so a page re-walks every row between the newest in its scope and the cursor, linearly in how deep the cursor is: 1811 rows mid-scope, 3539 rows and 2579 buffers near the far end of a 4000-row group, against 18 buffers for the same page expressed as a tuple comparison. A tuple pushes into the index condition, but the JPA criteria API cannot express one, and this feed composes `Specification`s because its filters are optional - so it keeps the or-form, and a task's history, built from HQL, does not. Pre-existing and unchanged by V42. The narrowed path is dearer - Postgres builds the *what did I create* set as a hashed subplan, once per request rather than per row, and no index covers `(group_id, action, actor_user_id)`. Immaterial at household scale and deliberately left alone.
 
 **Filtering** - all of it on `AuditLogQueryRequest`, beside the paging parameters.
 
@@ -455,7 +463,7 @@ Polymorphic via `entity_type` (VARCHAR) + `entity_id` (BIGINT) - string discrimi
 - `entityType` + `entityRef` name one kind of entity and one entity, the way the API addresses it elsewhere. `entityRef` needs `entityType` beside it, the same identifier meaning different rows per type. An **unknown `entityType` is a 400** - the set is closed, so it can only be a typo - while an `entityRef` **resolving to nothing is an empty feed, not an error**, the trail outliving what it describes.
 - `actorRef` keeps one person's entries, named by the **user uid** the entry's own `actor` carries, so a feed round-trips into a filter with no second lookup. On a group trail it is a group admin's filter: a plain member may name only themselves, anybody else is a **403**. That is a product decision, not a security one - under `and` a member filtering by somebody else would see only rows already visible to them. The account scope allows any actor, every row there being that account's already. **The rights are checked on the reference, before it is resolved**: deciding after the lookup would answer 403 for a real stranger and an empty feed for a uid that does not exist, telling a member which uids are real. The rights come back from `AuditLogVisibility.inGroup` as a `GroupTrail` alongside the scope, both turning on the same group-role lookup.
 - `dateFrom`/`dateTo` are **`OffsetDateTime`**, and the one place the API does not match what it returns (`dateCreated` goes out naive UTC). Accepting a naive local time would silently shift the range by the caller's offset and report nothing wrong; requiring an offset turns that into a 400 on the first request. The range is **half-open**, or two adjacent ranges both claim the boundary entry; to cover a day the client names the start of the next. `dateFrom` after `dateTo` is a 400, bounds that meet are legal and answer nothing.
-- **Filters compose before the keyset predicate**, so all of them narrow one statement and paging stays stable however narrow the feed is - the sort key is unique regardless. `total` counts the filtered feed **without** the cursor predicate, so it is the size of the feed rather than of what is left. The client must **re-send every filter with the cursor**: a cursor belongs to one filter, and replaying it under another returns a correct window of the new feed having silently skipped rows. V30 adds `(group_id, actor_user_id, date_created DESC, id_audit_log DESC)` so an actor-filtered feed resumes without sorting everything that actor ever did; `entity_type` is filtered after the scan, one index per filter combination not being worth it.
+- **Filters compose before the keyset predicate**, so all of them narrow one statement and paging stays stable however narrow the feed is - the sort key is unique regardless. `total` counts the filtered feed **without** the cursor predicate, so it is the size of the feed rather than of what is left. The client must **re-send every filter with the cursor**: a cursor belongs to one filter, and replaying it under another returns a correct window of the new feed having silently skipped rows. V30 adds `(group_id, actor_user_id, date_created DESC, uid DESC)` so an actor-filtered feed resumes without sorting everything that actor ever did; `entity_type` is filtered after the scan, one index per filter combination not being worth it.
 
 **Why specifications** - the reads compose `AuditLogSpecs` rather than declaring a query per shape, so `AuditLogRepository` is `JpaRepository` + `JpaSpecificationExecutor`.
 
@@ -548,14 +556,14 @@ Every FK column is indexed. Additional indexes on:
 | V24 | `upload` (one row per signed upload: `uid`, internal `storage_key`, `purpose`, `content_type`, `size_bytes`, `status`, `date_attached`; CHECK on both enums) | `user`, `group` |
 | V25 | Replaces `group.photo_url` with `photo_uid` FK to `upload(uid)` — a group photo is an upload of ours, not a pasted URL (existing links discarded) | `group`, `upload` |
 | V26 | Adds `audit_log.uid` (backfilled with `gen_random_uuid()`, then `NOT NULL` + unique) — the trail was the last readable table handing out its PK | `audit_log` |
-| V27 | Swaps `idx_al_group_id` and `idx_al_entity` for the keyset composites `(group_id, date_created DESC, id_audit_log DESC)` and `(entity_type, entity_id, date_created DESC, id_audit_log DESC)` — each covers the index it replaces as a prefix | `audit_log` |
+| V27 | Swaps `idx_al_group_id` and `idx_al_entity` for the keyset composites `(group_id, date_created DESC, id_audit_log DESC)` and `(entity_type, entity_id, date_created DESC, id_audit_log DESC)` — each covers the index it replaces as a prefix. V42 later rebuilt both on the uid | `audit_log` |
 | V28 | Adds `audit_log.changed_fields` JSONB — an update entry names the fields it touched instead of saying only that something was edited | `audit_log` |
 | V29 | Converts `changed_fields` from a list of names to objects, so a field whose value is safe to keep carries it too | `audit_log` |
 | V30 | Adds `idx_al_group_actor_keyset` — a group trail narrowed to one actor still pages by keyset | `audit_log` |
 | V31 | Adds `user.photo_uid` FK to `upload(uid)` — a profile picture can be an upload of ours. Only adds: `photo_url` stays as the Google fallback, and nothing is backfilled | `user`, `upload` |
 | V32 | Widens `task_completion` into an instance record (`due_date`, `outcome`, `is_active`, `minutes`; `group_member_id` nullable; partial unique on `(task_id, due_date)`), and moves both task and completion photos onto `upload(uid)` | `task`, `task_completion`, `upload` |
 | V33 | Replaces the plain `unique(group_id, name)` on both labels with a unique index on `(group_id, lower(name))` — a name is taken regardless of case, and (not being partial on `is_active`) stays taken after a delete | `category`, `tag` |
-| V34 | Adds `idx_tc_task_completed` on `(task_id, date_completed DESC, id_task_completion DESC)` for the history keyset, and drops `idx_tc_task_id`, which it covers as a prefix | `task_completion` |
+| V34 | Adds `idx_tc_task_completed` on `(task_id, date_completed DESC, id_task_completion DESC)` for the history keyset, and drops `idx_tc_task_id`, which it covers as a prefix. V42 later rebuilt it on the uid | `task_completion` |
 | V35 | Adds `task_id` (no FK) so a completion photo records which chore it was signed for, and drops `fk_upload_user` and `fk_upload_group` - an upload's target is provenance, not an association | `upload` |
 | V36 | Drops `NOT NULL` from `task.priority` - a chore nobody triaged is its own state, and the `CHECK` needs no change since `NULL IN (...)` is unknown rather than false | `task` |
 | V37 | Adds `task.default_assignee` FK to `group_member` plus its index - whose chore it normally is, beside `assigned_to`, which is whose round it is now | `task` |
@@ -563,8 +571,9 @@ Every FK column is indexed. Additional indexes on:
 | V39 | Gives `device` and `task_completion` a `uid`, the same backfill-then-constrain shape - the last two rows a client named by its row id. Nothing had to be repaired behind them: a device is named only by its own endpoints, and a round is audited on the `TASK`, so no `entity_id` ever held one | `device`, `task_completion` |
 | V40 | Notification settings become **documents**: drops the unread `notification_settings`, gives `user_settings` the account document plus typed `quiet_hours_start`/`end` and `email_cadence`/`push_cadence` columns, and creates `group_member_settings` for one membership's silences. Read whole for one person, written by a full-replace PUT, never filtered - so the nesting carries the precedence and a new event or level needs no migration | `user_settings`, `group_member` |
 | V41 | Gives `notification` a `uid`, backfill-then-constrain like V38/V39 - the last entity a client named by its row id, and the last response body carrying one. Nothing pointed at a notification by any means (it is not an audited entity type), so there was no reference to repair | `notification` |
+| V42 | Rebuilds every keyset composite on the **uid** instead of the row id - V27's two, V30's one and V34's one. Base64 is encoding, not secrecy, so the old tiebreak was a published row id; the uid is what these feeds already name their rows by. Entries roughly double in width, per-page cost is unchanged, and `findLatestByTask` still uses the leading columns | `audit_log`, `task_completion` |
 
-Next available version: **V42**.
+Next available version: **V43**.
 
 ### Dev seed data
 
@@ -1462,13 +1471,13 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 
 **Tested**: business rules, edge cases, security boundaries, error paths. **Not tested**: getters/builders/Lombok, Spring wiring, repository queries (integration work, not yet), and controller serialization beyond authorization - a `@WebMvcTest` slice asserts `@PreAuthorize` wiring and route precedence, not payload shaping, with no DB, the caller injected per request and method security behind a permissive chain (`MethodSecuritySliceConfig`).
 
-**1310 tests across 91 classes.** Scope per class below - open the class for its case list.
+**1312 tests across 91 classes.** Scope per class below - open the class for its case list.
 
 *auth* - `JwtServiceTest` 11 (generation, tampered/expired/wrong-secret, claims incl. the role's `USER` default) · `AuthServiceTest` 14 (register and every login rejection; a wrong password hides an unverified account, OAuth-only answers generically, a factor returns a challenge instead of tokens) · `JwtAuthenticationFilterTest` 6 (a valid token sets the principal from claims with no DB read; anything else passes through anonymously) · `VerificationServiceTest` 8 · `RefreshTokenServiceTest` 14 (hashed storage, rotation keeping the device and delegating the touch, each refusal revoking what it should) · `PasswordResetServiceTest` 7 · `GoogleOAuthServiceTest` 19 (provisioning, linking, and every refusal incl. nonce mismatch; an oversized Google profile clipped to the columns) · `AccountServiceTest` 26 (the six self-service paths, the second factor on all three that need one) · `AccountControllerSecurityTest` 4 · `AccountSecurityTest` 4.
 
 *two-factor* - `SecretCipherTest` 9 (round-trip, fresh IV, every tampered or foreign value rejected) · `LocalTotpProviderTest` 23 (all six RFC 6238 Appendix B vectors, ±1-step skew, malformed input rejected without throwing) · `TwoFactorServiceTest` 30 (enrol/enable/disable/regenerate, and `consumeCode`'s replay and recovery-code rules) · `TwoFactorChallengeServiceTest` 13 (issue, verify by either factor, and every refusal yielding no tokens) · `TwoFactorControllerSecurityTest` 7.
 
-*audit* - `AuditLogServiceTest` 28 (the write path's stamping, a page resolving its refs in one call, the total counted without the cursor predicate, and IP visibility per feed) · `AuditLogVisibilityTest` 8 and `AuditLogSpecsTest` 10 (each predicate's shape against a recording criteria builder) · `AuditLogFilterTest` 20 (what a caller may ask, and the refusals that happen before any lookup) · `AuditEntityRefsTest` 10 (one query per type; which types carry a name) · `AuditChangesTest` 15 (the collector and its three disclosure levels) · `AuditContextTest` 11 · `KeysetCursorTest` 6 · `AuditLogControllerSecurityTest` 9.
+*audit* - `AuditLogServiceTest` 28 (the write path's stamping, a page resolving its refs in one call, the total counted without the cursor predicate, and IP visibility per feed) · `AuditLogVisibilityTest` 8 and `AuditLogSpecsTest` 10 (each predicate's shape against a recording criteria builder) · `AuditLogFilterTest` 20 (what a caller may ask, and the refusals that happen before any lookup) · `AuditEntityRefsTest` 10 (one query per type; which types carry a name) · `AuditChangesTest` 15 (the collector and its three disclosure levels) · `AuditContextTest` 11 · `KeysetCursorTest` 8 · `AuditLogControllerSecurityTest` 9.
 
 *group / member* - `GroupServiceTest` 32 (lifecycle, invite-code visibility per role, `getMyGroups`, and join/rejoin) · `MyGroupFilterTest` 17 (all five orderings with no mocks; the accent-insensitive name compare mirroring the frontend) · `MembershipClosureTest` 11 (departure attribution and succession) · `GroupMemberServiceTest` 34 (the roster per `status`, attribution columns, the last-admin guard, and who the event names) · `GroupSecurityTest` 16 · `GroupControllerSecurityTest` 34 · `GroupMemberControllerSecurityTest` 13.
 
@@ -1504,7 +1513,7 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 - `GroupControllerSecurityTest` 34 / `UserControllerSecurityTest` 15 - the only places a parameter object's and a field bound's validation are provable end to end, and that `status=ALL` is not a way past the roster's gate.
 - `UploadServiceTest` 50 - each refusal also asserts the bucket was **never asked**; an unstubbed bucket throws on its own and would let the test pass without the check it names.
 
-Total: **1310 tests** across 91 test classes. Controller authorization is covered by `@WebMvcTest` security slices (no DB; caller injected per-request, method security behind a permissive filter chain — see `MethodSecuritySliceConfig`).
+Total: **1312 tests** across 91 test classes. Controller authorization is covered by `@WebMvcTest` security slices (no DB; caller injected per-request, method security behind a permissive filter chain — see `MethodSecuritySliceConfig`).
 
 ### What's NOT in the codebase yet
 

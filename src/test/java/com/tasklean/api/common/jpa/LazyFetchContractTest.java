@@ -134,7 +134,7 @@ class LazyFetchContractTest {
         assertFetches(TaskCompletionRepository.class, "findHistory",
                 new Class<?>[]{Long.class, Limit.class}, "task", "attributedTo.user");
         assertFetches(TaskCompletionRepository.class, "findHistoryAfter",
-                new Class<?>[]{Long.class, LocalDateTime.class, Long.class, Limit.class},
+                new Class<?>[]{Long.class, LocalDateTime.class, String.class, Limit.class},
                 "task", "attributedTo.user");
     }
 

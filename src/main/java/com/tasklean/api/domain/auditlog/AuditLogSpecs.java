@@ -22,7 +22,7 @@ final class AuditLogSpecs {
     private static final String ENTITY_ID = "entityId";
     private static final String ENTITY_TYPE = "entityType";
     private static final String GROUP = "group";
-    private static final String ID_AUDIT_LOG = "idAuditLog";
+    private static final String UID = "uid";
     private static final String ID_GROUP = "idGroup";
     private static final String ID_USER = "idUser";
 
@@ -123,14 +123,14 @@ final class AuditLogSpecs {
      * Entries older than the cursor's position, by the feed's sort key.
      *
      * @param dateCreated the timestamp to resume after
-     * @param id          the row id to resume after, read only when the timestamp ties
+     * @param uid         the uid to resume after, read only when the timestamp ties
      * @return the specification
      */
-    public static Specification<AuditLog> after(LocalDateTime dateCreated, Long id) {
+    public static Specification<AuditLog> after(LocalDateTime dateCreated, String uid) {
         return (root, query, cb) -> cb.or(
                 cb.lessThan(root.get(DATE_CREATED), dateCreated),
                 cb.and(cb.equal(root.get(DATE_CREATED), dateCreated),
-                        cb.lessThan(root.get(ID_AUDIT_LOG), id)));
+                        cb.lessThan(root.get(UID), uid)));
     }
 
     /**

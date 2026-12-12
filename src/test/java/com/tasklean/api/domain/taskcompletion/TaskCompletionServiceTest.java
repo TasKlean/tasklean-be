@@ -46,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
@@ -488,7 +489,7 @@ class TaskCompletionServiceTest {
         when(taskRepository.findByUidAndIsActiveTrue(TASK_UID)).thenReturn(Optional.of(task()));
         when(taskCompletionRepository.findHistory(eq(TASK_ID), any(Limit.class)))
                 .thenReturn(List.of(entry(1L, DUE), entry(2L, DUE.minusDays(1))));
-        when(keysetCursor.encode(any(), anyLong())).thenReturn("next");
+        when(keysetCursor.encode(any(), anyString())).thenReturn("next");
 
         TaskHistoryPage page = taskCompletionService.getHistory(TASK_UID, query(null, 1));
 
@@ -540,15 +541,15 @@ class TaskCompletionServiceTest {
     @Test
     void getHistory_aCursor_resumesAfterThatPosition() {
         when(taskRepository.findByUidAndIsActiveTrue(TASK_UID)).thenReturn(Optional.of(task()));
-        when(keysetCursor.decode("page-2")).thenReturn(new KeysetCursor.Position(DUE, 9L));
-        when(taskCompletionRepository.findHistoryAfter(eq(TASK_ID), eq(DUE), eq(9L), any(Limit.class)))
+        when(keysetCursor.decode("page-2")).thenReturn(new KeysetCursor.Position(DUE, entryUid(9L)));
+        when(taskCompletionRepository.findHistoryAfter(eq(TASK_ID), eq(DUE), eq(entryUid(9L)), any(Limit.class)))
                 .thenReturn(List.of());
 
         taskCompletionService.getHistory(TASK_UID, query("page-2", 20));
 
         // A separate finder, not a null guard in the query: Postgres cannot infer a bare
         // parameter's type inside an "is null" test and refuses the statement.
-        verify(taskCompletionRepository).findHistoryAfter(eq(TASK_ID), eq(DUE), eq(9L), any(Limit.class));
+        verify(taskCompletionRepository).findHistoryAfter(eq(TASK_ID), eq(DUE), eq(entryUid(9L)), any(Limit.class));
         verify(taskCompletionRepository, never()).findHistory(any(), any(Limit.class));
     }
 
@@ -558,14 +559,14 @@ class TaskCompletionServiceTest {
         TaskCompletion first = entry(1L, DUE);
         when(taskCompletionRepository.findHistory(eq(TASK_ID), any(Limit.class)))
                 .thenReturn(List.of(first, entry(2L, null)));
-        when(keysetCursor.encode(any(), anyLong())).thenReturn("next");
+        when(keysetCursor.encode(any(), anyString())).thenReturn("next");
 
         taskCompletionService.getHistory(TASK_UID, query(null, 1));
 
         // The due date is nullable, and comparing a null one yields unknown - so a cursor built on
         // it would skip every instance of an undated chore, silently, with the page before it
         // reporting no next page at all.
-        verify(keysetCursor).encode(first.getDateCompleted(), 1L);
+        verify(keysetCursor).encode(first.getDateCompleted(), first.getUid());
     }
 
     @Test

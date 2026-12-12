@@ -15,7 +15,7 @@ import java.util.Optional;
  * is keyset-paged rather than read whole: a daily chore accumulates a row a day for as long as the
  * household keeps it.
  *
- * <p>It pages on {@code (date_completed, id_task_completion)}, not on the due date. A keyset has to
+ * <p>It pages on {@code (date_completed, uid)}, not on the due date. A keyset has to
  * order by something that cannot be null: comparing a null due date yields unknown, so a row that
  * has one - every instance of an undated one-off, and every row written before V32 - would be
  * unreachable by any cursor, silently, with the page before it reporting no next page at all.
@@ -61,7 +61,7 @@ public interface TaskCompletionRepository extends JpaRepository<TaskCompletion, 
     @Query("""
             select tc from TaskCompletion tc
             where tc.task.idTask = :taskId and tc.isActive = true
-            order by tc.dateCompleted desc, tc.idTaskCompletion desc
+            order by tc.dateCompleted desc, tc.uid desc
             """)
     List<TaskCompletion> findHistory(Long taskId, Limit limit);
 
@@ -70,19 +70,20 @@ public interface TaskCompletionRepository extends JpaRepository<TaskCompletion, 
      *
      * @param taskId      the task whose history to read
      * @param completedAt the moment to resume after
-     * @param id          the row id to break a tie on that moment
+     * @param uid         the uid to break a tie on that moment
      * @param limit       how many rows to read
      * @return the instances after that position, most recently recorded first
      */
     @EntityGraph(attributePaths = {"task", "attributedTo.user"})
+    // A tuple, not an or-form: Postgres pushes a row constructor into the index condition, where
+    // the or-form is only a filter. Legal because both columns are NOT NULL - see the bible.
     @Query("""
             select tc from TaskCompletion tc
             where tc.task.idTask = :taskId and tc.isActive = true
-              and (tc.dateCompleted < :completedAt
-                   or (tc.dateCompleted = :completedAt and tc.idTaskCompletion < :id))
-            order by tc.dateCompleted desc, tc.idTaskCompletion desc
+              and (tc.dateCompleted, tc.uid) < (:completedAt, :uid)
+            order by tc.dateCompleted desc, tc.uid desc
             """)
-    List<TaskCompletion> findHistoryAfter(Long taskId, LocalDateTime completedAt, Long id, Limit limit);
+    List<TaskCompletion> findHistoryAfter(Long taskId, LocalDateTime completedAt, String uid, Limit limit);
 
     /**
      * How many instances a task has recorded, undone ones excluded.
@@ -96,6 +97,10 @@ public interface TaskCompletionRepository extends JpaRepository<TaskCompletion, 
     /**
      * The most recently recorded instance of a task - the only one an undo may take back, since
      * taking back an earlier one would put the schedule behind instances that already happened.
+     *
+     * <p>This one breaks a tie on the row id, not the uid the history cursor uses: here the
+     * tiebreak decides which row an undo takes back, so it has to be insertion order. A sweep can
+     * write off several rounds in one instant, and a random uid would pick an arbitrary one.
      *
      * @param taskId the task
      * @return that instance, or empty if the task has none
