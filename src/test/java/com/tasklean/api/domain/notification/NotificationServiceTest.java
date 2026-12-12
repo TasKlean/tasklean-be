@@ -29,7 +29,7 @@ import static org.mockito.Mockito.when;
 class NotificationServiceTest {
 
     private static final Long CALLER = 1L;
-    private static final Long NOTIFICATION_ID = 5L;
+    private static final String NOTIFICATION_UID = "ntf-1";
 
     @Mock
     private NotificationRepository notificationRepository;
@@ -42,7 +42,8 @@ class NotificationServiceTest {
 
     private static Notification ownedBy(Long userId) {
         return Notification.builder()
-                .idNotification(NOTIFICATION_ID)
+                .idNotification(5L)
+                .uid(NOTIFICATION_UID)
                 .type("TASK_ASSIGNED")
                 .title("New task assigned")
                 .message("Clean kitchen counters")
@@ -54,11 +55,11 @@ class NotificationServiceTest {
     @Test
     void markAsRead_callersOwnNotification_marksItReadAndStampsTheTime() {
         Notification own = ownedBy(CALLER);
-        when(notificationRepository.findByIdNotificationAndUserIdUser(NOTIFICATION_ID, CALLER))
+        when(notificationRepository.findByUidAndUserIdUser(NOTIFICATION_UID, CALLER))
                 .thenReturn(Optional.of(own));
         when(notificationRepository.save(own)).thenReturn(own);
 
-        NotificationResponse response = notificationService.markAsRead(CALLER, NOTIFICATION_ID);
+        NotificationResponse response = notificationService.markAsRead(CALLER, NOTIFICATION_UID);
 
         assertThat(response.getIsRead()).isTrue();
         assertThat(own.getReadAt()).isNotNull();
@@ -68,10 +69,10 @@ class NotificationServiceTest {
     void markAsRead_notTheCallersNotification_throwsNotFound() {
         // The scoped finder returns nothing for somebody else's row, so the service cannot tell
         // "not yours" from "does not exist" — which is the point.
-        when(notificationRepository.findByIdNotificationAndUserIdUser(NOTIFICATION_ID, CALLER))
+        when(notificationRepository.findByUidAndUserIdUser(NOTIFICATION_UID, CALLER))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> notificationService.markAsRead(CALLER, NOTIFICATION_ID))
+        assertThatThrownBy(() -> notificationService.markAsRead(CALLER, NOTIFICATION_UID))
                 .isInstanceOf(ResourceNotFoundException.class);
 
         verify(notificationRepository, never()).save(any());
@@ -81,11 +82,11 @@ class NotificationServiceTest {
     void markAsRead_alreadyRead_isIdempotentOnTheReadFlag() {
         Notification own = ownedBy(CALLER);
         own.setIsRead(true);
-        when(notificationRepository.findByIdNotificationAndUserIdUser(NOTIFICATION_ID, CALLER))
+        when(notificationRepository.findByUidAndUserIdUser(NOTIFICATION_UID, CALLER))
                 .thenReturn(Optional.of(own));
         when(notificationRepository.save(own)).thenReturn(own);
 
-        assertThat(notificationService.markAsRead(CALLER, NOTIFICATION_ID).getIsRead()).isTrue();
+        assertThat(notificationService.markAsRead(CALLER, NOTIFICATION_UID).getIsRead()).isTrue();
     }
 
     @Test

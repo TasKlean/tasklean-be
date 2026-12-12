@@ -73,6 +73,15 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, Long> 
 
     Optional<GroupMember> findByUid(String uid);
 
+    /**
+     * An active membership by uid. The authorization resolver keeps the unfiltered lookup, so a
+     * membership that has ended still proves ownership and the service is what answers 404.
+     *
+     * @param uid the membership's public uid
+     * @return the membership, or empty if it is unknown or has ended
+     */
+    Optional<GroupMember> findByUidAndIsActiveTrue(String uid);
+
     long countByGroupIdGroupAndRoleAndIsActiveTrue(Long groupId, GroupRole role);
 
     long countByGroupIdGroupAndIsActiveTrue(Long groupId);

@@ -12,31 +12,30 @@ import java.time.LocalDateTime;
 @Builder
 public class NotificationResponse {
 
-    private Long id;
+    private String uid;
     private String type;
     private String title;
     private String message;
     private Boolean isRead;
     private LocalDateTime readAt;
     private LocalDateTime dateCreated;
-    private Long userId;
-    private Long createdById;
-    private Long taskId;
-    private Long groupId;
+    // No recipient: every notification endpoint is self-scoped, so it could only name the caller.
+    private String createdByUid;
+    private String taskUid;
+    private String groupUid;
 
     public static NotificationResponse from(Notification notification) {
         return NotificationResponse.builder()
-                .id(notification.getIdNotification())
+                .uid(notification.getUid())
                 .type(notification.getType())
                 .title(notification.getTitle())
                 .message(notification.getMessage())
                 .isRead(notification.getIsRead())
                 .readAt(notification.getReadAt())
                 .dateCreated(notification.getDateCreated())
-                .userId(notification.getUser().getIdUser())
-                .createdById(notification.getCreatedBy() != null ? notification.getCreatedBy().getIdUser() : null)
-                .taskId(notification.getTask() != null ? notification.getTask().getIdTask() : null)
-                .groupId(notification.getGroup() != null ? notification.getGroup().getIdGroup() : null)
+                .createdByUid(notification.getCreatedBy() != null ? notification.getCreatedBy().getUid() : null)
+                .taskUid(notification.getTask() != null ? notification.getTask().getUid() : null)
+                .groupUid(notification.getGroup() != null ? notification.getGroup().getUid() : null)
                 .build();
     }
 }

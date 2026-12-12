@@ -12,10 +12,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.function.Function;
+
 /**
- * Manages each user's UI settings (theme + language). The settings row is created lazily on the
- * first write — a read for a user who has none returns the defaults without persisting anything —
- * so existing accounts need no backfill.
+ * Manages each user's UI settings (theme + language), and owns the {@code user_settings} row for
+ * everything else kept on it. The row is created lazily on the first write — a read for a user
+ * who has none returns the defaults without persisting anything — so existing accounts need no
+ * backfill.
  */
 @Service
 public class UserSettingsService {
@@ -59,23 +62,41 @@ public class UserSettingsService {
      * @throws ResourceNotFoundException if the user no longer exists
      */
     public UserSettingsResponse updateMySettings(Long userId, UserSettingsRequest request) {
+        return write(userId, settings -> {
+            settings.setTheme(request.getTheme());
+            settings.setLocale(request.getLocale());
+            return UserSettingsResponse.from(settings);
+        });
+    }
+
+    /**
+     * Applies a change to the caller's settings row, creating it on the first write. The one place
+     * that row is found-or-created, so the sections kept on it cannot drift on how it comes to
+     * exist. {@code @DynamicUpdate} on the entity keeps one section's write off another's columns.
+     *
+     * @param userId   the authenticated caller's internal id
+     * @param mutation what to change, applied to the managed row and returning the caller's answer
+     * @param <T>      the answer's type
+     * @return whatever the mutation returned
+     * @throws ResourceNotFoundException if the user no longer exists
+     */
+    public <T> T write(Long userId, Function<UserSettings, T> mutation) {
         try {
-            return transactionTemplate.execute(status -> applyUpdate(userId, request));
+            return transactionTemplate.execute(status -> apply(userId, mutation));
         } catch (DataIntegrityViolationException e) {
             // A concurrent first write committed the row first. Retrying in a clean transaction
             // now finds that row and updates it instead of inserting a duplicate.
-            return transactionTemplate.execute(status -> applyUpdate(userId, request));
+            return transactionTemplate.execute(status -> apply(userId, mutation));
         }
     }
 
-    private UserSettingsResponse applyUpdate(Long userId, UserSettingsRequest request) {
+    private <T> T apply(Long userId, Function<UserSettings, T> mutation) {
         UserSettings settings = userSettingsRepository.findByUserIdUser(userId)
                 .orElseGet(() -> UserSettings.builder().user(requireUser(userId)).build());
 
-        settings.setTheme(request.getTheme());
-        settings.setLocale(request.getLocale());
-
-        return UserSettingsResponse.from(userSettingsRepository.save(settings));
+        T answer = mutation.apply(settings);
+        userSettingsRepository.save(settings);
+        return answer;
     }
 
     private User requireUser(Long userId) {

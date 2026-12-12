@@ -1,155 +1,184 @@
 package com.tasklean.api.domain.notificationsettings;
 
-import com.tasklean.api.common.ErrorMessages;
+import com.tasklean.api.common.ErrorCodes;
+import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
-import com.tasklean.api.domain.notification.NotificationType;
-import com.tasklean.api.domain.notificationsettings.dto.NotificationSettingEntry;
-import com.tasklean.api.domain.notificationsettings.dto.NotificationSettingRequest;
-import com.tasklean.api.domain.notificationsettings.dto.NotificationSettingResponse;
-import com.tasklean.api.domain.notificationsettings.dto.NotificationSettingsBatchRequest;
-import com.tasklean.api.domain.user.User;
-import com.tasklean.api.domain.user.UserRepository;
-import org.springframework.dao.DataIntegrityViolationException;
+import com.tasklean.api.domain.notification.NotificationChannel;
+import com.tasklean.api.domain.notification.NotificationEntityType;
+import com.tasklean.api.domain.notification.NotificationEvent;
+import com.tasklean.api.domain.notificationsettings.dto.*;
+import com.tasklean.api.domain.usersettings.UserSettings;
+import com.tasklean.api.domain.usersettings.UserSettingsRepository;
+import com.tasklean.api.domain.usersettings.UserSettingsService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
-import java.util.function.Supplier;
-import java.util.stream.Collectors;
+import java.util.Set;
 
 /**
- * Manages each user's notification settings — which channels deliver which notification type.
- * A row is created lazily per type on the first write, so a user with no rows reads as "enabled
- * everywhere" and existing accounts need no backfill.
+ * The caller's own notification configuration: which channels carry which events, when to stay
+ * quiet, and how often to deliver.
+ *
+ * <p>Only deliberate overrides are stored, so an account that has never opened the screen stores
+ * no document at all and reads exactly as the catalog declares. A write replaces the whole
+ * configuration, which is what a PUT means everywhere else in this API.
  */
 @Service
+@RequiredArgsConstructor
 public class NotificationSettingsService {
 
-    private final NotificationSettingsRepository notificationSettingsRepository;
-    private final UserRepository userRepository;
-
-    // A write runs through a template rather than @Transactional because losing the
-    // unique(user_id, type) race dooms the current transaction: the retry needs a fresh one.
-    private final TransactionTemplate transactionTemplate;
-
-    public NotificationSettingsService(NotificationSettingsRepository notificationSettingsRepository,
-                                       UserRepository userRepository,
-                                       PlatformTransactionManager transactionManager) {
-        this.notificationSettingsRepository = notificationSettingsRepository;
-        this.userRepository = userRepository;
-        this.transactionTemplate = new TransactionTemplate(transactionManager);
-    }
+    // The row belongs to UserSettingsService, which is the one place it is found-or-created; the
+    // repository is injected only for the read, which creates nothing.
+    private final UserSettingsService userSettingsService;
+    private final UserSettingsRepository userSettingsRepository;
+    private final NotificationSettingsResolver resolver;
 
     /**
-     * Returns the caller's settings for every notification type, falling back to the defaults for
-     * any type they have never saved. Always returns one entry per known type, so a client never
-     * has to know the defaults itself.
+     * The caller's configuration, with every configurable event resolved. Events a user has never
+     * touched come back at their catalog default, so a client needs no knowledge of the defaults.
      *
      * @param userId the authenticated caller's internal id
-     * @return one entry per notification type, in declaration order
+     * @return the whole screen in one object
      */
     @Transactional(readOnly = true)
-    public List<NotificationSettingResponse> getMySettings(Long userId) {
-        return effectiveMatrix(userId);
+    public NotificationSettingsResponse getMySettings(Long userId) {
+        return userSettingsRepository.findByUserIdUser(userId)
+                .map(this::effective)
+                .orElseGet(() -> effective(new UserSettings()));
     }
 
     /**
-     * Replaces the caller's channels for one notification type, creating the row on the first
-     * write. Two first-time writes for the same type arriving together are safe: the one that
-     * loses the unique-constraint race retries and updates the row the winner created.
+     * Replaces the caller's configuration. Any override the request leaves out is removed, so the
+     * request states the complete desired state rather than a patch.
      *
      * @param userId  the authenticated caller's internal id
-     * @param type    the notification type to configure
-     * @param request the channel preferences
-     * @return the saved entry
+     * @param request the complete configuration
+     * @return the configuration as it now resolves
+     * @throws InvalidRequestException   if quiet hours are half-set, or a named event or subject is
+     *                                   not configurable
      * @throws ResourceNotFoundException if the user no longer exists
      */
-    public NotificationSettingResponse updateMySetting(Long userId, NotificationType type,
-                                                       NotificationSettingRequest request) {
-        return writeWithRetry(() -> applyUpdate(userId, type, request));
+    public NotificationSettingsResponse replaceMySettings(Long userId,
+                                                          NotificationSettingsRequest request) {
+        validate(request);
+        return userSettingsService.write(userId, settings -> {
+            settings.setNotifications(documentFrom(request));
+            settings.setQuietHoursStart(request.getQuietHoursStart());
+            settings.setQuietHoursEnd(request.getQuietHoursEnd());
+            return effective(settings);
+        });
     }
 
-    /**
-     * Applies a batch of entries in one transaction — each entry fully replaces that type's
-     * channels, and types the batch omits are left untouched. Returns the caller's whole
-     * effective matrix read back after the writes, so the client never has to infer the result.
-     *
-     * @param userId  the authenticated caller's internal id
-     * @param request the entries to apply
-     * @return one entry per notification type, in declaration order
-     * @throws ResourceNotFoundException if the user no longer exists
-     */
-    public List<NotificationSettingResponse> updateMySettings(Long userId,
-                                                              NotificationSettingsBatchRequest request) {
-        return writeWithRetry(() -> applyBatch(userId, request));
-    }
-
-    // Both write paths share the same first-write race: the loser's transaction is doomed, so the
-    // retry has to run in a clean one, where it now finds the winner's row and updates it.
-    private <T> T writeWithRetry(Supplier<T> write) {
-        try {
-            return transactionTemplate.execute(status -> write.get());
-        } catch (DataIntegrityViolationException e) {
-            return transactionTemplate.execute(status -> write.get());
+    // Validated before the transaction opens: nothing here needs stored state, and a refused
+    // request should not have taken a write lock to find out.
+    private void validate(NotificationSettingsRequest request) {
+        if ((request.getQuietHoursStart() == null) != (request.getQuietHoursEnd() == null)) {
+            throw new InvalidRequestException("Quiet hours need both a start and an end",
+                    ErrorCodes.NOTIFICATION_QUIET_HOURS_INCOMPLETE);
         }
-    }
-
-    private NotificationSettingResponse applyUpdate(Long userId, NotificationType type,
-                                                    NotificationSettingRequest request) {
-        NotificationSettings settings = notificationSettingsRepository
-                .findByUserIdUserAndType(userId, type)
-                .orElseGet(() -> newRow(userId, type));
-
-        settings.setInApp(request.getInApp());
-        settings.setEmail(request.getEmail());
-
-        return NotificationSettingResponse.from(notificationSettingsRepository.save(settings));
-    }
-
-    private List<NotificationSettingResponse> applyBatch(Long userId,
-                                                         NotificationSettingsBatchRequest request) {
-        Map<NotificationType, NotificationSettings> existing = savedByType(userId);
-
-        for (NotificationSettingEntry entry : request.getSettings()) {
-            NotificationSettings settings = existing.get(entry.getType());
-            if (settings == null) {
-                settings = newRow(userId, entry.getType());
+        if (request.getEvents() != null) {
+            for (EventOverride override : request.getEvents()) {
+                if (!override.event().isConfigurable()) {
+                    throw new InvalidRequestException(
+                            "Account notices cannot be configured: " + override.event(),
+                            ErrorCodes.NOTIFICATION_EVENT_NOT_CONFIGURABLE);
+                }
             }
-            settings.setInApp(entry.getInApp());
-            settings.setEmail(entry.getEmail());
-            notificationSettingsRepository.save(settings);
         }
-
-        // Read back rather than merging in memory, so the response is the persisted state.
-        return effectiveMatrix(userId);
+        if (request.getEntities() != null) {
+            for (EntityOverride override : request.getEntities()) {
+                if (!configurableEntities().contains(override.entity())) {
+                    throw new InvalidRequestException(
+                            "Account notices cannot be configured: " + override.entity(),
+                            ErrorCodes.NOTIFICATION_EVENT_NOT_CONFIGURABLE);
+                }
+            }
+        }
     }
 
-    private List<NotificationSettingResponse> effectiveMatrix(Long userId) {
-        Map<NotificationType, NotificationSettings> saved = savedByType(userId);
+    // A document with nothing in it is stored as nothing, so "never configured" and "configured
+    // back to the defaults" are the same state rather than two that read alike.
+    private NotificationOverrides documentFrom(NotificationSettingsRequest request) {
+        NotificationOverrides document = new NotificationOverrides(
+                request.getChannels(),
+                keyed(request.getEntities(), o -> o.entity().name(), EntityOverride::email, EntityOverride::push),
+                keyed(request.getEvents(), o -> o.event().name(), EventOverride::email, EventOverride::push));
+        return document.isEmpty() ? null : document;
+    }
 
-        return Arrays.stream(NotificationType.values())
-                .map(type -> saved.containsKey(type)
-                        ? NotificationSettingResponse.from(saved.get(type))
-                        : NotificationSettingResponse.defaults(type))
+    // A null flag is not an override, so an entry saying nothing is left out entirely: that is
+    // what keeps the document sparse and the catalog the single source of a default.
+    private <T> Map<String, ChannelOverride> keyed(List<T> overrides,
+                                                   java.util.function.Function<T, String> key,
+                                                   java.util.function.Function<T, Boolean> email,
+                                                   java.util.function.Function<T, Boolean> push) {
+        if (overrides == null || overrides.isEmpty()) {
+            return null;
+        }
+        Map<String, ChannelOverride> keyed = new LinkedHashMap<>();
+        for (T override : overrides) {
+            ChannelOverride flags = new ChannelOverride(email.apply(override), push.apply(override));
+            if (!flags.isEmpty()) {
+                keyed.put(key.apply(override), flags);
+            }
+        }
+        return keyed.isEmpty() ? null : keyed;
+    }
+
+    private NotificationSettingsResponse effective(UserSettings settings) {
+        NotificationOverrides overrides = settings.getNotifications();
+        return new NotificationSettingsResponse(
+                settings.getQuietHoursStart(),
+                settings.getQuietHoursEnd(),
+                settings.getEmailCadence() == null
+                        ? UserSettings.DEFAULT_CADENCE : settings.getEmailCadence(),
+                settings.getPushCadence() == null
+                        ? UserSettings.DEFAULT_CADENCE : settings.getPushCadence(),
+                overrides == null ? ChannelOverride.none() : overrides.forChannel(),
+                entityOverrides(overrides),
+                resolvedEvents(overrides));
+    }
+
+    // The overrides are reported as saved rather than resolved: a parent switch with nothing said
+    // about it is genuinely unset, which is what lets a client render it as neither on nor off.
+    private List<EntityOverride> entityOverrides(NotificationOverrides overrides) {
+        return configurableEntities().stream()
+                .map(entity -> {
+                    ChannelOverride saved = overrides == null
+                            ? null : overrides.forEntity(entity.name());
+                    return new EntityOverride(entity,
+                            saved == null ? null : saved.email(),
+                            saved == null ? null : saved.push());
+                })
                 .toList();
     }
 
-    private Map<NotificationType, NotificationSettings> savedByType(Long userId) {
-        return notificationSettingsRepository.findByUserIdUser(userId).stream()
-                .collect(Collectors.toMap(NotificationSettings::getType, Function.identity()));
+    // No mutes here: a mute belongs to one membership, so it is the member settings screen that
+    // reports it. This is the account-wide answer.
+    private List<EventSetting> resolvedEvents(NotificationOverrides overrides) {
+        return Arrays.stream(NotificationEvent.values())
+                .filter(NotificationEvent::isConfigurable)
+                .map(event -> new EventSetting(event, event.getEntity(),
+                        resolver.isEnabled(event, NotificationChannel.EMAIL, overrides, Set.of()),
+                        resolver.isEnabled(event, NotificationChannel.PUSH, overrides, Set.of())))
+                .toList();
     }
 
-    private NotificationSettings newRow(Long userId, NotificationType type) {
-        return NotificationSettings.builder().user(requireUser(userId)).type(type).build();
-    }
-
-    private User requireUser(Long userId) {
-        return userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.USER_NOT_FOUND));
+    // Derived from the catalog rather than listed, so an entity that stops carrying configurable
+    // events stops appearing on the screen without anybody editing a list.
+    private Set<NotificationEntityType> configurableEntities() {
+        Set<NotificationEntityType> entities = new LinkedHashSet<>();
+        for (NotificationEvent event : NotificationEvent.values()) {
+            if (event.isConfigurable()) {
+                entities.add(event.getEntity());
+            }
+        }
+        return entities;
     }
 }

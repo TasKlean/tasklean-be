@@ -1,244 +1,233 @@
 package com.tasklean.api.domain.notificationsettings;
 
-import com.tasklean.api.common.exception.ResourceNotFoundException;
-import com.tasklean.api.domain.notification.NotificationType;
-import com.tasklean.api.domain.notificationsettings.dto.NotificationSettingEntry;
-import com.tasklean.api.domain.notificationsettings.dto.NotificationSettingRequest;
-import com.tasklean.api.domain.notificationsettings.dto.NotificationSettingResponse;
-import com.tasklean.api.domain.notificationsettings.dto.NotificationSettingsBatchRequest;
-import com.tasklean.api.domain.user.User;
-import com.tasklean.api.domain.user.UserRepository;
+import com.tasklean.api.common.ErrorCodes;
+import com.tasklean.api.common.exception.InvalidRequestException;
+import com.tasklean.api.domain.notification.NotificationEntityType;
+import com.tasklean.api.domain.notification.NotificationEvent;
+import com.tasklean.api.domain.notificationsettings.dto.*;
+import com.tasklean.api.domain.usersettings.UserSettings;
+import com.tasklean.api.domain.usersettings.UserSettingsRepository;
+import com.tasklean.api.domain.usersettings.UserSettingsService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.transaction.PlatformTransactionManager;
 
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+/** The account-wide settings rules: full-replace semantics, sparseness, and what is refusable. */
 @ExtendWith(MockitoExtension.class)
 class NotificationSettingsServiceTest {
 
     @Mock
-    private NotificationSettingsRepository notificationSettingsRepository;
+    private UserSettingsService userSettingsService;
+
     @Mock
-    private UserRepository userRepository;
-    @Mock
-    private PlatformTransactionManager transactionManager;
+    private UserSettingsRepository userSettingsRepository;
+
+    @Spy
+    private NotificationSettingsResolver resolver = new NotificationSettingsResolver();
+
     @InjectMocks
-    private NotificationSettingsService notificationSettingsService;
+    private NotificationSettingsService service;
 
     private static final Long USER_ID = 1L;
 
-    private NotificationSettings saved(NotificationType type, boolean inApp, boolean email) {
-        return NotificationSettings.builder().idNotificationSettings(9L)
-                .user(User.builder().idUser(USER_ID).build())
-                .type(type).inApp(inApp).email(email).build();
+    // An account that has never saved anything: no row at all, so no document either.
+    private void givenNoRow() {
+        when(userSettingsRepository.findByUserIdUser(USER_ID)).thenReturn(Optional.empty());
     }
 
-    // --- getMySettings ---
-
-    @Test
-    void getMySettings_noRows_returnsEveryTypeAtDefaults() {
-        when(notificationSettingsRepository.findByUserIdUser(USER_ID)).thenReturn(List.of());
-
-        List<NotificationSettingResponse> result = notificationSettingsService.getMySettings(USER_ID);
-
-        // One entry per known type, so a client never needs to know the defaults.
-        assertThat(result).hasSize(NotificationType.values().length);
-        assertThat(result).allSatisfy(entry -> {
-            assertThat(entry.inApp()).isTrue();
-            assertThat(entry.email()).isTrue();
+    // The write runs the caller's mutation against this row, so a test can read what it set.
+    private void givenTheWriteAppliesTo(UserSettings row) {
+        when(userSettingsService.write(eq(USER_ID), any())).thenAnswer(invocation -> {
+            Function<UserSettings, Object> mutation = invocation.getArgument(1);
+            return mutation.apply(row);
         });
-        verify(notificationSettingsRepository, never()).save(any());
+    }
+
+    private NotificationSettingsRequest request() {
+        return new NotificationSettingsRequest();
+    }
+
+    // --- what the read publishes ---
+
+    @Test
+    void getMySettings_noDocument_resolvesEveryConfigurableEventToItsCatalogDefault() {
+        givenNoRow();
+        NotificationSettingsResponse response = service.getMySettings(USER_ID);
+
+        assertThat(response.events())
+                .as("every configurable event is listed, so a client never needs the defaults")
+                .hasSize(24);
+        assertThat(response.events())
+                .filteredOn(entry -> entry.event() == NotificationEvent.TASK_ASSIGNED)
+                .singleElement()
+                .satisfies(entry -> {
+                    assertThat(entry.push()).isTrue();
+                    assertThat(entry.email()).isFalse();
+                });
     }
 
     @Test
-    void getMySettings_someRowsSaved_mergesSavedOverDefaults() {
-        when(notificationSettingsRepository.findByUserIdUser(USER_ID))
-                .thenReturn(List.of(saved(NotificationType.TASK_COMPLETED, false, false)));
+    void getMySettings_noDocument_reportsParentSwitchesAsUnset() {
+        givenNoRow();
+        NotificationSettingsResponse response = service.getMySettings(USER_ID);
 
-        List<NotificationSettingResponse> result = notificationSettingsService.getMySettings(USER_ID);
-
-        NotificationSettingResponse completed = result.stream()
-                .filter(e -> e.type() == NotificationType.TASK_COMPLETED).findFirst().orElseThrow();
-        assertThat(completed.inApp()).isFalse();
-        assertThat(completed.email()).isFalse();
-
-        // Types with no row still read as the defaults.
-        NotificationSettingResponse assigned = result.stream()
-                .filter(e -> e.type() == NotificationType.TASK_ASSIGNED).findFirst().orElseThrow();
-        assertThat(assigned.inApp()).isTrue();
-        assertThat(assigned.email()).isTrue();
+        assertThat(response.channels().email()).isNull();
+        assertThat(response.channels().push()).isNull();
+        assertThat(response.entities())
+                .as("one entry per configurable subject, each genuinely unset")
+                .hasSize(4)
+                .allSatisfy(entry -> {
+                    assertThat(entry.email()).isNull();
+                    assertThat(entry.push()).isNull();
+                });
     }
 
     @Test
-    void getMySettings_returnsTypesInDeclarationOrder() {
-        when(notificationSettingsRepository.findByUserIdUser(USER_ID)).thenReturn(List.of());
+    void getMySettings_noRow_readsAsTheDefaults() {
+        givenNoRow();
+        NotificationSettingsResponse response = service.getMySettings(USER_ID);
 
-        List<NotificationSettingResponse> result = notificationSettingsService.getMySettings(USER_ID);
-
-        assertThat(result.stream().map(NotificationSettingResponse::type))
-                .containsExactly(NotificationType.values());
-    }
-
-    // --- updateMySetting ---
-
-    @Test
-    void updateMySetting_noRow_createsRowForUserAndType() {
-        when(notificationSettingsRepository.findByUserIdUserAndType(USER_ID, NotificationType.TASK_REMINDER))
-                .thenReturn(Optional.empty());
-        when(userRepository.findById(USER_ID))
-                .thenReturn(Optional.of(User.builder().idUser(USER_ID).build()));
-        when(notificationSettingsRepository.save(any(NotificationSettings.class)))
-                .thenAnswer(i -> i.getArgument(0));
-
-        NotificationSettingResponse response = notificationSettingsService.updateMySetting(
-                USER_ID, NotificationType.TASK_REMINDER, new NotificationSettingRequest(true, false));
-
-        ArgumentCaptor<NotificationSettings> captor = ArgumentCaptor.forClass(NotificationSettings.class);
-        verify(notificationSettingsRepository).save(captor.capture());
-        NotificationSettings created = captor.getValue();
-        assertThat(created.getUser().getIdUser()).isEqualTo(USER_ID);
-        assertThat(created.getType()).isEqualTo(NotificationType.TASK_REMINDER);
-        assertThat(created.getEmail()).isFalse();
-        assertThat(response.email()).isFalse();
+        assertThat(response.quietHoursStart()).isNull();
+        assertThat(response.emailCadence()).isEqualTo(NotificationCadence.IMMEDIATE);
+        assertThat(response.pushCadence()).isEqualTo(NotificationCadence.IMMEDIATE);
     }
 
     @Test
-    void updateMySetting_existingRow_updatesInPlace() {
-        NotificationSettings existing = saved(NotificationType.MEMBER_JOINED, true, true);
-        when(notificationSettingsRepository.findByUserIdUserAndType(USER_ID, NotificationType.MEMBER_JOINED))
-                .thenReturn(Optional.of(existing));
-        when(notificationSettingsRepository.save(existing)).thenReturn(existing);
+    void getMySettings_accountNotices_areAbsentFromTheScreen() {
+        givenNoRow();
+        NotificationSettingsResponse response = service.getMySettings(USER_ID);
 
-        NotificationSettingResponse response = notificationSettingsService.updateMySetting(
-                USER_ID, NotificationType.MEMBER_JOINED, new NotificationSettingRequest(false, true));
+        assertThat(response.events())
+                .as("a security notice is not a setting, so offering it would be a lie")
+                .noneMatch(entry -> entry.event() == NotificationEvent.PASSWORD_CHANGED);
+        assertThat(response.entities())
+                .noneMatch(entry -> entry.entity() == NotificationEntityType.ACCOUNT);
+    }
 
-        assertThat(existing.getInApp()).isFalse();
-        assertThat(response.inApp()).isFalse();
-        // Reuses the existing row rather than resolving the user again.
-        verify(userRepository, never()).findById(any());
+    // --- what the write stores ---
+
+    @Test
+    void replaceMySettings_nullFlag_isNotStoredAsAChoice() {
+        UserSettings row = new UserSettings();
+        givenTheWriteAppliesTo(row);
+        NotificationSettingsRequest request = request();
+        request.setChannels(new ChannelOverride(false, null));
+
+        service.replaceMySettings(USER_ID, request);
+
+        assertThat(row.getNotifications().channels().email()).isFalse();
+        assertThat(row.getNotifications().channels().push())
+                .as("a null flag is not a choice, which is what keeps the document sparse")
+                .isNull();
     }
 
     @Test
-    void updateMySetting_concurrentFirstWrite_retriesAndUpdatesTheWinnersRow() {
-        NotificationSettings winnersRow = saved(NotificationType.TASK_ASSIGNED, true, true);
-        when(notificationSettingsRepository.findByUserIdUserAndType(USER_ID, NotificationType.TASK_ASSIGNED))
-                .thenReturn(Optional.empty())
-                .thenReturn(Optional.of(winnersRow));
-        when(userRepository.findById(USER_ID))
-                .thenReturn(Optional.of(User.builder().idUser(USER_ID).build()));
-        when(notificationSettingsRepository.save(any(NotificationSettings.class)))
-                .thenThrow(new DataIntegrityViolationException("duplicate key value violates unique constraint"))
-                .thenAnswer(i -> i.getArgument(0));
+    void replaceMySettings_eventOverride_isKeyedByTheEventName() {
+        UserSettings row = new UserSettings();
+        givenTheWriteAppliesTo(row);
+        NotificationSettingsRequest request = request();
+        request.setEvents(List.of(new EventOverride(NotificationEvent.TASK_ASSIGNED, true, false)));
 
-        NotificationSettingResponse response = notificationSettingsService.updateMySetting(
-                USER_ID, NotificationType.TASK_ASSIGNED, new NotificationSettingRequest(false, false));
+        service.replaceMySettings(USER_ID, request);
 
-        // The caller gets a success, not a constraint error.
-        assertThat(response.inApp()).isFalse();
-        assertThat(winnersRow.getInApp()).isFalse();
-        verify(notificationSettingsRepository, times(2)).save(any(NotificationSettings.class));
-        // The retry must run in its own transaction - the failed insert dooms the first one.
-        verify(transactionManager, times(2)).getTransaction(any());
+        assertThat(row.getNotifications().events())
+                .as("names rather than enum keys, so the catalog can change without a migration")
+                .containsOnlyKeys("TASK_ASSIGNED");
+        assertThat(row.getNotifications().forEvent("TASK_ASSIGNED"))
+                .isEqualTo(new ChannelOverride(true, false));
+        assertThat(row.getNotifications().entities()).isNull();
     }
 
     @Test
-    void updateMySetting_unknownUser_throwsNotFound() {
-        when(notificationSettingsRepository.findByUserIdUserAndType(USER_ID, NotificationType.TASK_ASSIGNED))
-                .thenReturn(Optional.empty());
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
+    void replaceMySettings_removesWhatTheRequestLeavesOut() {
+        UserSettings row = UserSettings.builder()
+                .notifications(new NotificationOverrides(new ChannelOverride(null, false),
+                        null, null))
+                .build();
+        givenTheWriteAppliesTo(row);
 
-        assertThatThrownBy(() -> notificationSettingsService.updateMySetting(
-                USER_ID, NotificationType.TASK_ASSIGNED, new NotificationSettingRequest(true, true)))
-                .isInstanceOf(ResourceNotFoundException.class);
+        service.replaceMySettings(USER_ID, request());
 
-        verify(notificationSettingsRepository, never()).save(any());
-    }
-
-    // --- updateMySettings (batch) ---
-
-    private NotificationSettingsBatchRequest batchOf(NotificationSettingEntry... entries) {
-        return NotificationSettingsBatchRequest.builder().settings(List.of(entries)).build();
-    }
-
-    private NotificationSettingEntry entry(NotificationType type, boolean inApp, boolean email) {
-        return NotificationSettingEntry.builder().type(type).inApp(inApp).email(email).build();
+        assertThat(row.getNotifications())
+                .as("a PUT carries the whole state, so an omitted override is cleared")
+                .isNull();
     }
 
     @Test
-    void updateMySettings_batch_appliesEveryEntryAndReturnsTheWholeMatrix() {
-        NotificationSettings assignedRow = saved(NotificationType.TASK_ASSIGNED, true, true);
-        NotificationSettings reminderRow = saved(NotificationType.TASK_REMINDER, true, true);
-        when(notificationSettingsRepository.findByUserIdUser(USER_ID))
-                .thenReturn(List.of(assignedRow, reminderRow));
-        when(notificationSettingsRepository.save(any(NotificationSettings.class)))
-                .thenAnswer(i -> i.getArgument(0));
+    void replaceMySettings_nothingChosenAnywhere_storesNoDocumentAtAll() {
+        UserSettings row = new UserSettings();
+        givenTheWriteAppliesTo(row);
+        NotificationSettingsRequest request = request();
+        request.setChannels(ChannelOverride.none());
+        request.setEvents(List.of(new EventOverride(NotificationEvent.TASK_ASSIGNED, null, null)));
 
-        List<NotificationSettingResponse> result = notificationSettingsService.updateMySettings(USER_ID,
-                batchOf(entry(NotificationType.TASK_ASSIGNED, false, false),
-                        entry(NotificationType.TASK_REMINDER, true, false)));
+        service.replaceMySettings(USER_ID, request);
 
-        assertThat(assignedRow.getInApp()).isFalse();
-        assertThat(reminderRow.getEmail()).isFalse();
-        // The response covers every type, not just the two the batch touched.
-        assertThat(result).hasSize(NotificationType.values().length);
-        verify(notificationSettingsRepository, times(2)).save(any(NotificationSettings.class));
+        assertThat(row.getNotifications())
+                .as("never configured and configured back to the defaults are the same state")
+                .isNull();
     }
 
     @Test
-    void updateMySettings_batch_mixesCreateAndUpdateInOneTransaction() {
-        when(notificationSettingsRepository.findByUserIdUser(USER_ID))
-                .thenReturn(List.of(saved(NotificationType.TASK_ASSIGNED, true, true)));
-        when(userRepository.findById(USER_ID))
-                .thenReturn(Optional.of(User.builder().idUser(USER_ID).build()));
-        when(notificationSettingsRepository.save(any(NotificationSettings.class)))
-                .thenAnswer(i -> i.getArgument(0));
+    void replaceMySettings_quietHours_areSavedOnTheRow() {
+        UserSettings row = new UserSettings();
+        givenTheWriteAppliesTo(row);
+        NotificationSettingsRequest request = request();
+        request.setQuietHoursStart(LocalTime.of(22, 0));
+        request.setQuietHoursEnd(LocalTime.of(7, 0));
 
-        notificationSettingsService.updateMySettings(USER_ID,
-                batchOf(entry(NotificationType.TASK_ASSIGNED, false, true),
-                        entry(NotificationType.MEMBER_JOINED, false, false)));
+        service.replaceMySettings(USER_ID, request);
 
-        verify(notificationSettingsRepository, times(2)).save(any(NotificationSettings.class));
-        // One transaction for the whole batch, not one per entry.
-        verify(transactionManager, times(1)).getTransaction(any());
+        assertThat(row.getQuietHoursStart()).isEqualTo(LocalTime.of(22, 0));
+        assertThat(row.getQuietHoursEnd()).isEqualTo(LocalTime.of(7, 0));
+    }
+
+    // --- what the write refuses ---
+
+    @Test
+    void replaceMySettings_quietHoursWithNoEnd_throwsBeforeAnyWrite() {
+        NotificationSettingsRequest request = request();
+        request.setQuietHoursStart(LocalTime.of(22, 0));
+
+        assertThatThrownBy(() -> service.replaceMySettings(USER_ID, request))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("both a start and an end");
+
+        verify(userSettingsService, never()).write(any(), any());
     }
 
     @Test
-    void updateMySettings_batch_concurrentFirstWrite_retriesTheWholeBatch() {
-        when(notificationSettingsRepository.findByUserIdUser(USER_ID)).thenReturn(List.of());
-        when(userRepository.findById(USER_ID))
-                .thenReturn(Optional.of(User.builder().idUser(USER_ID).build()));
-        when(notificationSettingsRepository.save(any(NotificationSettings.class)))
-                .thenThrow(new DataIntegrityViolationException("duplicate key value violates unique constraint"))
-                .thenAnswer(i -> i.getArgument(0));
+    void replaceMySettings_accountNoticeNamedAsAnEvent_throws() {
+        NotificationSettingsRequest request = request();
+        request.setEvents(List.of(new EventOverride(NotificationEvent.PASSWORD_CHANGED, true, null)));
 
-        List<NotificationSettingResponse> result = notificationSettingsService.updateMySettings(USER_ID,
-                batchOf(entry(NotificationType.TASK_COMPLETED, false, false)));
-
-        assertThat(result).hasSize(NotificationType.values().length);
-        verify(transactionManager, times(2)).getTransaction(any());
+        assertThatThrownBy(() -> service.replaceMySettings(USER_ID, request))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("cannot be configured");
     }
 
     @Test
-    void updateMySettings_batch_unknownUser_throwsNotFound() {
-        when(notificationSettingsRepository.findByUserIdUser(USER_ID)).thenReturn(List.of());
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
+    void replaceMySettings_accountSubjectNamedAsAnEntity_throws() {
+        NotificationSettingsRequest request = request();
+        request.setEntities(List.of(
+                new EntityOverride(NotificationEntityType.ACCOUNT, false, null)));
 
-        assertThatThrownBy(() -> notificationSettingsService.updateMySettings(USER_ID,
-                batchOf(entry(NotificationType.TASK_ASSIGNED, true, true))))
-                .isInstanceOf(ResourceNotFoundException.class);
-
-        verify(notificationSettingsRepository, never()).save(any());
+        assertThatThrownBy(() -> service.replaceMySettings(USER_ID, request))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasFieldOrPropertyWithValue("code", ErrorCodes.NOTIFICATION_EVENT_NOT_CONFIGURABLE);
     }
 }

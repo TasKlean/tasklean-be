@@ -62,17 +62,17 @@ public class NotificationService {
      *
      * <p>Ownership is part of the lookup rather than a separate check, so another person's
      * notification is indistinguishable from one that does not exist — a 403 here would confirm
-     * which ids are real.
+     * which uids are real.
      *
      * @param userId the caller's user id
-     * @param id     the notification id
+     * @param uid    the notification's uid
      * @return the updated notification
-     * @throws ResourceNotFoundException if the caller has no notification with that id
+     * @throws ResourceNotFoundException if the caller has no notification with that uid
      */
     @Transactional
-    public NotificationResponse markAsRead(Long userId, Long id) {
+    public NotificationResponse markAsRead(Long userId, String uid) {
         Notification notification = notificationRepository
-                .findByIdNotificationAndUserIdUser(id, userId)
+                .findByUidAndUserIdUser(uid, userId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.NOTIFICATION_NOT_FOUND));
         notification.setIsRead(true);
         notification.setReadAt(LocalDateTime.now(clock));

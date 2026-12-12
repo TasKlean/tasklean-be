@@ -121,6 +121,10 @@ public final class FieldLimits {
      */
     public static final int COMPLETION_NOTE = 1000;
 
+    // One settings write carries at most every event once per channel. Capped rather than left to
+    // the enum's size so a caller cannot send the same entry ten thousand times.
+    public static final int NOTIFICATION_SETTINGS_BATCH = 256;
+
     private FieldLimits() {
     }
 }

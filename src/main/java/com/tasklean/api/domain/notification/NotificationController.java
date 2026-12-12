@@ -71,15 +71,15 @@ public class NotificationController {
      * Marks one of the caller's notifications as read.
      *
      * @param principal the authenticated caller
-     * @param id        the notification id
+     * @param uid       the notification's uid
      * @return {@code 200 OK} with the updated notification
      */
     @PreAuthorize("isAuthenticated()")
-    @PatchMapping("/{id}/read")
+    @PatchMapping("/{uid}/read")
     public ResponseEntity<ApiResponse<NotificationResponse>> markAsRead(
             @AuthenticationPrincipal AuthPrincipal principal,
-            @PathVariable Long id) {
+            @PathVariable String uid) {
         return ResponseEntity.ok(ApiResponse.success(
-                notificationService.markAsRead(principal.userId(), id)));
+                notificationService.markAsRead(principal.userId(), uid)));
     }
 }

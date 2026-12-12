@@ -13,7 +13,7 @@
     "bearerAuth" : [ ]
   } ],
   "tags" : [ {
-    "description" : "The caller's own notification settings: which channels deliver which notification type.",
+    "description" : "The caller's own account-wide notification settings.",
     "name" : "Notification settings"
   }, {
     "description" : "The caller's own account security: change/set password, connected accounts (Google), and deactivation.",
@@ -25,14 +25,14 @@
     "description" : "The caller's own devices: list with session state, rename, per-device logout, remove, and push-notification registration.",
     "name" : "Devices"
   }, {
+    "description" : "Membership of a group: add, fetch, change role, remove or leave, and a member's own per-group settings.",
+    "name" : "Group members"
+  }, {
     "description" : "Registration, login, email verification, Google sign-in, two-factor verification, token refresh and logout. Public - these endpoints need no token.",
     "name" : "Auth"
   }, {
     "description" : "Households: create one, discover your own, join by invite code, rotate the code, update and delete.",
     "name" : "Groups"
-  }, {
-    "description" : "Membership of a household: add, fetch, change role, remove or leave.",
-    "name" : "Group members"
   }, {
     "description" : "Group-scoped task tags.",
     "name" : "Tags"
@@ -1845,6 +1845,103 @@
         "tags" : [ "Group members" ]
       }
     },
+    "/api/group-members/{memberUid}/settings" : {
+      "get" : {
+        "description" : "Reads the caller's own preferences for one group: which events they have silenced there,\n and what every configurable event resolves to once their account settings and those mutes\n are both applied.",
+        "operationId" : "getMyMemberSettings",
+        "parameters" : [ {
+          "description" : "the caller's own membership's public UID",
+          "in" : "path",
+          "name" : "memberUid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupMemberSettingsResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the mutes and the resolved events"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Reads the caller's own preferences for one group: which events they have silenced there,\n and what every configurable event resolves to once their account settings and those mutes\n are both applied.",
+        "tags" : [ "Group members" ]
+      },
+      "put" : {
+        "description" : "Replaces the caller's own preferences for one group. The request carries the complete\n state, so an event the list leaves out is unmuted.",
+        "operationId" : "replaceMyMemberSettings",
+        "parameters" : [ {
+          "description" : "the caller's own membership's public UID",
+          "in" : "path",
+          "name" : "memberUid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupMemberSettingsRequest"
+              }
+            }
+          },
+          "description" : "the complete set of events to silence",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupMemberSettingsResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the preferences as they now resolve"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Replaces the caller's own preferences for one group.",
+        "tags" : [ "Group members" ]
+      }
+    },
     "/api/groups" : {
       "get" : {
         "description" : "Lists all groups.",
@@ -2658,18 +2755,18 @@
     },
     "/api/notification-settings" : {
       "get" : {
-        "description" : "Lists the caller's settings for every notification type, using the defaults for any type\n they have never saved.",
+        "description" : "Reads the caller's configuration, with every configurable event resolved against their\n overrides and the catalog's defaults.",
         "operationId" : "getMyNotificationSettings",
         "responses" : {
           "200" : {
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListNotificationSettingResponse"
+                  "$ref" : "#/components/schemas/ApiResponseNotificationSettingsResponse"
                 }
               }
             },
-            "description" : "<code>200 OK</code> with one entry per notification type"
+            "description" : "<code>200 OK</code> with the overrides and one resolved entry per configurable event"
           },
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
@@ -2684,23 +2781,21 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Lists the caller's settings for every notification type, using the defaults for any type\n they have never saved.",
+        "summary" : "Reads the caller's configuration, with every configurable event resolved against their\n overrides and the catalog's defaults.",
         "tags" : [ "Notification settings" ]
-      }
-    },
-    "/api/notification-settings/batch" : {
+      },
       "put" : {
-        "description" : "Applies a batch of entries at once — each one replaces that type's channels, and types the\n batch leaves out keep their current values. Declared above <code>/{type</code>} since it is the\n literal sibling of that template.",
-        "operationId" : "updateMyNotificationSettings",
+        "description" : "Replaces the caller's configuration. The request carries the complete desired state, so any\n override it leaves out is removed.",
+        "operationId" : "replaceMyNotificationSettings",
         "requestBody" : {
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/NotificationSettingsBatchRequest"
+                "$ref" : "#/components/schemas/NotificationSettingsRequest"
               }
             }
           },
-          "description" : "the entries to apply",
+          "description" : "the complete configuration",
           "required" : true
         },
         "responses" : {
@@ -2708,11 +2803,11 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListNotificationSettingResponse"
+                  "$ref" : "#/components/schemas/ApiResponseNotificationSettingsResponse"
                 }
               }
             },
-            "description" : "<code>200 OK</code> with the caller's whole matrix as persisted after the batch"
+            "description" : "<code>200 OK</code> with the configuration as it now resolves"
           },
           "400" : {
             "$ref" : "#/components/responses/BadRequest"
@@ -2730,63 +2825,7 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Applies a batch of entries at once — each one replaces that type's channels, and types the\n batch leaves out keep their current values.",
-        "tags" : [ "Notification settings" ]
-      }
-    },
-    "/api/notification-settings/{type}" : {
-      "put" : {
-        "description" : "Replaces the caller's channels for one notification type, creating the entry on first write.",
-        "operationId" : "updateMyNotificationSetting",
-        "parameters" : [ {
-          "description" : "the notification type to configure",
-          "in" : "path",
-          "name" : "type",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "enum" : [ "TASK_ASSIGNED", "TASK_COMPLETED", "TASK_REMINDER", "MEMBER_JOINED" ]
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/NotificationSettingRequest"
-              }
-            }
-          },
-          "description" : "the channel preferences",
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseNotificationSettingResponse"
-                }
-              }
-            },
-            "description" : "<code>200 OK</code> with the saved entry"
-          },
-          "400" : {
-            "$ref" : "#/components/responses/BadRequest"
-          },
-          "401" : {
-            "$ref" : "#/components/responses/Unauthorized"
-          },
-          "403" : {
-            "$ref" : "#/components/responses/Forbidden"
-          },
-          "429" : {
-            "$ref" : "#/components/responses/TooManyRequests"
-          },
-          "500" : {
-            "$ref" : "#/components/responses/InternalServerError"
-          }
-        },
-        "summary" : "Replaces the caller's channels for one notification type, creating the entry on first write.",
+        "summary" : "Replaces the caller's configuration.",
         "tags" : [ "Notification settings" ]
       }
     },
@@ -2886,18 +2925,17 @@
         "tags" : [ "Notifications" ]
       }
     },
-    "/api/notifications/{id}/read" : {
+    "/api/notifications/{uid}/read" : {
       "patch" : {
         "description" : "Marks one of the caller's notifications as read.",
         "operationId" : "markAsRead",
         "parameters" : [ {
-          "description" : "the notification id",
+          "description" : "the notification's uid",
           "in" : "path",
-          "name" : "id",
+          "name" : "uid",
           "required" : true,
           "schema" : {
-            "type" : "integer",
-            "format" : "int64"
+            "type" : "string"
           }
         } ],
         "responses" : {
@@ -4337,6 +4375,24 @@
           }
         }
       },
+      "ApiResponseGroupMemberSettingsResponse" : {
+        "type" : "object",
+        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GroupMemberSettingsResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "ApiResponseGroupResponse" : {
         "type" : "object",
         "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
@@ -4471,27 +4527,6 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/NotificationResponse"
-            }
-          },
-          "message" : {
-            "type" : "string"
-          },
-          "success" : {
-            "type" : "boolean"
-          }
-        }
-      },
-      "ApiResponseListNotificationSettingResponse" : {
-        "type" : "object",
-        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
-        "properties" : {
-          "code" : {
-            "type" : "string"
-          },
-          "data" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/NotificationSettingResponse"
             }
           },
           "message" : {
@@ -4638,7 +4673,7 @@
           }
         }
       },
-      "ApiResponseNotificationSettingResponse" : {
+      "ApiResponseNotificationSettingsResponse" : {
         "type" : "object",
         "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
         "properties" : {
@@ -4646,7 +4681,7 @@
             "type" : "string"
           },
           "data" : {
-            "$ref" : "#/components/schemas/NotificationSettingResponse"
+            "$ref" : "#/components/schemas/NotificationSettingsResponse"
           },
           "message" : {
             "type" : "string"
@@ -5174,6 +5209,20 @@
         },
         "required" : [ "currentPassword" ]
       },
+      "ChannelOverride" : {
+        "type" : "object",
+        "description" : "One deliberate choice per channel. A null flag is not \"off\" but \"nothing said here\", so the\n level beneath it decides. The same shape is stored inside the settings document and published\n to the client, so one pair of Jackson annotations serves both.",
+        "properties" : {
+          "email" : {
+            "type" : "boolean",
+            "description" : "what the user said about email, or null if they said nothing"
+          },
+          "push" : {
+            "type" : "boolean",
+            "description" : "what they said about push, or null if they said nothing"
+          }
+        }
+      },
       "CompleteTaskRequest" : {
         "type" : "object",
         "properties" : {
@@ -5291,6 +5340,26 @@
           }
         }
       },
+      "EntityOverride" : {
+        "type" : "object",
+        "description" : "An override covering everything about one subject. Shared by the read and the write, like\n {@link ChannelOverride ChannelOverride}.",
+        "properties" : {
+          "email" : {
+            "type" : "boolean",
+            "description" : "<code>null</code> if no entity-level override is saved for email"
+          },
+          "entity" : {
+            "type" : "string",
+            "description" : "which subject",
+            "enum" : [ "TASK", "TASK_COMPLETION", "GROUP", "GROUP_MEMBER", "ACCOUNT" ]
+          },
+          "push" : {
+            "type" : "boolean",
+            "description" : "<code>null</code> if no entity-level override is saved for push"
+          }
+        },
+        "required" : [ "entity" ]
+      },
       "ErrorResponse" : {
         "type" : "object",
         "description" : "The standard envelope, as returned for a failed request.",
@@ -5306,6 +5375,50 @@
           "success" : {
             "type" : "boolean",
             "default" : false
+          }
+        }
+      },
+      "EventOverride" : {
+        "type" : "object",
+        "description" : "An override of one event, the most specific level there is.",
+        "properties" : {
+          "email" : {
+            "type" : "boolean",
+            "description" : "<code>null</code> if no override is wanted for email"
+          },
+          "event" : {
+            "type" : "string",
+            "description" : "which event",
+            "enum" : [ "TASK_UPDATED", "TASK_ASSIGNED", "TASK_CLAIMED", "TASK_HANDED_BACK", "TASK_RELEASED", "TASK_ARCHIVED", "TASK_DELETED", "TASK_NUDGED", "TASK_DUE_SOON", "TASK_DUE_NOW", "ROUND_COMPLETED", "ROUND_SKIPPED", "ROUND_MISSED", "ROUND_UNDONE", "GROUP_UPDATED", "INVITE_CODE_ROTATED", "GROUP_DELETED", "MEMBER_JOINED", "MEMBER_ADDED", "MEMBER_LEFT", "MEMBER_REMOVED", "MEMBER_ROLE_CHANGED", "MEMBER_INHERITED_ADMIN", "MEMBER_READMITTED", "VERIFICATION_CODE_SENT", "VERIFICATION_CODE_RESENT", "WELCOME", "REGISTRATION_ON_EXISTING_EMAIL", "PASSWORD_RESET_LINK", "PASSWORD_RESET_ON_GOOGLE_ACCOUNT", "PASSWORD_CHANGED", "PASSWORD_SET", "GOOGLE_LINKED", "GOOGLE_UNLINKED", "ACCOUNT_DEACTIVATED", "TWO_FACTOR_ENABLED", "TWO_FACTOR_DISABLED", "RECOVERY_CODES_REGENERATED", "RECOVERY_CODE_USED", "NEW_DEVICE_SIGN_IN" ]
+          },
+          "push" : {
+            "type" : "boolean",
+            "description" : "<code>null</code> if no override is wanted for push"
+          }
+        },
+        "required" : [ "event" ]
+      },
+      "EventSetting" : {
+        "type" : "object",
+        "description" : "What one event actually resolves to, after the overrides and the catalog defaults. Unlike the\n override types these are never null: this is the answer, not a slot. Carries its entity so a\n client can group the screen without knowing the catalog.",
+        "properties" : {
+          "email" : {
+            "type" : "boolean",
+            "description" : "whether email carries it"
+          },
+          "entity" : {
+            "type" : "string",
+            "description" : "what it is about",
+            "enum" : [ "TASK", "TASK_COMPLETION", "GROUP", "GROUP_MEMBER", "ACCOUNT" ]
+          },
+          "event" : {
+            "type" : "string",
+            "description" : "the event",
+            "enum" : [ "TASK_UPDATED", "TASK_ASSIGNED", "TASK_CLAIMED", "TASK_HANDED_BACK", "TASK_RELEASED", "TASK_ARCHIVED", "TASK_DELETED", "TASK_NUDGED", "TASK_DUE_SOON", "TASK_DUE_NOW", "ROUND_COMPLETED", "ROUND_SKIPPED", "ROUND_MISSED", "ROUND_UNDONE", "GROUP_UPDATED", "INVITE_CODE_ROTATED", "GROUP_DELETED", "MEMBER_JOINED", "MEMBER_ADDED", "MEMBER_LEFT", "MEMBER_REMOVED", "MEMBER_ROLE_CHANGED", "MEMBER_INHERITED_ADMIN", "MEMBER_READMITTED", "VERIFICATION_CODE_SENT", "VERIFICATION_CODE_RESENT", "WELCOME", "REGISTRATION_ON_EXISTING_EMAIL", "PASSWORD_RESET_LINK", "PASSWORD_RESET_ON_GOOGLE_ACCOUNT", "PASSWORD_CHANGED", "PASSWORD_SET", "GOOGLE_LINKED", "GOOGLE_UNLINKED", "ACCOUNT_DEACTIVATED", "TWO_FACTOR_ENABLED", "TWO_FACTOR_DISABLED", "RECOVERY_CODES_REGENERATED", "RECOVERY_CODE_USED", "NEW_DEVICE_SIGN_IN" ]
+          },
+          "push" : {
+            "type" : "boolean",
+            "description" : "whether push carries it"
           }
         }
       },
@@ -5401,6 +5514,43 @@
           }
         },
         "required" : [ "role" ]
+      },
+      "GroupMemberSettingsRequest" : {
+        "type" : "object",
+        "description" : "A member's own preferences for one group. Notification mutes are the first of them and will\n not be the last, which is why the resource is the membership's settings rather than a\n notifications-only path.\n\n <p>A PUT carries the complete state: an event the list leaves out is unmuted.",
+        "properties" : {
+          "mutedEvents" : {
+            "type" : "array",
+            "description" : "The events to silence in this group; absent entries are unmuted.",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "TASK_UPDATED", "TASK_ASSIGNED", "TASK_CLAIMED", "TASK_HANDED_BACK", "TASK_RELEASED", "TASK_ARCHIVED", "TASK_DELETED", "TASK_NUDGED", "TASK_DUE_SOON", "TASK_DUE_NOW", "ROUND_COMPLETED", "ROUND_SKIPPED", "ROUND_MISSED", "ROUND_UNDONE", "GROUP_UPDATED", "INVITE_CODE_ROTATED", "GROUP_DELETED", "MEMBER_JOINED", "MEMBER_ADDED", "MEMBER_LEFT", "MEMBER_REMOVED", "MEMBER_ROLE_CHANGED", "MEMBER_INHERITED_ADMIN", "MEMBER_READMITTED", "VERIFICATION_CODE_SENT", "VERIFICATION_CODE_RESENT", "WELCOME", "REGISTRATION_ON_EXISTING_EMAIL", "PASSWORD_RESET_LINK", "PASSWORD_RESET_ON_GOOGLE_ACCOUNT", "PASSWORD_CHANGED", "PASSWORD_SET", "GOOGLE_LINKED", "GOOGLE_UNLINKED", "ACCOUNT_DEACTIVATED", "TWO_FACTOR_ENABLED", "TWO_FACTOR_DISABLED", "RECOVERY_CODES_REGENERATED", "RECOVERY_CODE_USED", "NEW_DEVICE_SIGN_IN" ]
+            },
+            "maxItems" : 256,
+            "minItems" : 0
+          }
+        }
+      },
+      "GroupMemberSettingsResponse" : {
+        "type" : "object",
+        "description" : "A member's preferences for one group, and what they actually resolve to there. The resolved\n list already has the account settings and this group's mutes applied, so the screen can\n show what will really arrive rather than making the client combine two reads itself.",
+        "properties" : {
+          "events" : {
+            "type" : "array",
+            "description" : "one entry per configurable event, resolved for this group",
+            "items" : {
+              "$ref" : "#/components/schemas/EventSetting"
+            }
+          },
+          "mutedEvents" : {
+            "type" : "array",
+            "description" : "what this member has silenced in this group",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "TASK_UPDATED", "TASK_ASSIGNED", "TASK_CLAIMED", "TASK_HANDED_BACK", "TASK_RELEASED", "TASK_ARCHIVED", "TASK_DELETED", "TASK_NUDGED", "TASK_DUE_SOON", "TASK_DUE_NOW", "ROUND_COMPLETED", "ROUND_SKIPPED", "ROUND_MISSED", "ROUND_UNDONE", "GROUP_UPDATED", "INVITE_CODE_ROTATED", "GROUP_DELETED", "MEMBER_JOINED", "MEMBER_ADDED", "MEMBER_LEFT", "MEMBER_REMOVED", "MEMBER_ROLE_CHANGED", "MEMBER_INHERITED_ADMIN", "MEMBER_READMITTED", "VERIFICATION_CODE_SENT", "VERIFICATION_CODE_RESENT", "WELCOME", "REGISTRATION_ON_EXISTING_EMAIL", "PASSWORD_RESET_LINK", "PASSWORD_RESET_ON_GOOGLE_ACCOUNT", "PASSWORD_CHANGED", "PASSWORD_SET", "GOOGLE_LINKED", "GOOGLE_UNLINKED", "ACCOUNT_DEACTIVATED", "TWO_FACTOR_ENABLED", "TWO_FACTOR_DISABLED", "RECOVERY_CODES_REGENERATED", "RECOVERY_CODE_USED", "NEW_DEVICE_SIGN_IN" ]
+            }
+          }
+        }
       },
       "GroupRequest" : {
         "type" : "object",
@@ -5624,21 +5774,15 @@
       "NotificationResponse" : {
         "type" : "object",
         "properties" : {
-          "createdById" : {
-            "type" : "integer",
-            "format" : "int64"
+          "createdByUid" : {
+            "type" : "string"
           },
           "dateCreated" : {
             "type" : "string",
             "format" : "date-time"
           },
-          "groupId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
+          "groupUid" : {
+            "type" : "string"
           },
           "isRead" : {
             "type" : "boolean"
@@ -5650,9 +5794,8 @@
             "type" : "string",
             "format" : "date-time"
           },
-          "taskId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "taskUid" : {
+            "type" : "string"
           },
           "title" : {
             "type" : "string"
@@ -5660,74 +5803,90 @@
           "type" : {
             "type" : "string"
           },
-          "userId" : {
-            "type" : "integer",
-            "format" : "int64"
+          "uid" : {
+            "type" : "string"
           }
         }
       },
-      "NotificationSettingEntry" : {
+      "NotificationSettingsRequest" : {
         "type" : "object",
-        "description" : "One entry of a batch update — the same shape the GET returns, so a client can send back the\n list it rendered. Unlike the single-type endpoint, the type travels in the body.",
+        "description" : "The caller's whole notification configuration. A PUT carries the complete state, as everywhere\n else in this API: an override the request leaves out is removed, so there is no second meaning\n for a null and no separate endpoint to clear one.\n\n <p>Cadence is absent on purpose — only <code>IMMEDIATE</code> exists, so there is nothing to choose\n yet. The response publishes it so the shape is already there when a digest arrives.",
         "properties" : {
-          "email" : {
-            "type" : "boolean"
+          "channels" : {
+            "$ref" : "#/components/schemas/ChannelOverride",
+            "description" : "Channel-wide overrides; null leaves the caller with none."
           },
-          "inApp" : {
-            "type" : "boolean"
-          },
-          "type" : {
-            "type" : "string",
-            "enum" : [ "TASK_ASSIGNED", "TASK_COMPLETED", "TASK_REMINDER", "MEMBER_JOINED" ]
-          }
-        },
-        "required" : [ "email", "inApp", "type" ]
-      },
-      "NotificationSettingRequest" : {
-        "type" : "object",
-        "description" : "Request body for one notification type's channels — a full replace of that entry, so both\n channels are required. The type itself comes from the path, never the body.",
-        "properties" : {
-          "email" : {
-            "type" : "boolean"
-          },
-          "inApp" : {
-            "type" : "boolean"
-          }
-        },
-        "required" : [ "email", "inApp" ]
-      },
-      "NotificationSettingResponse" : {
-        "type" : "object",
-        "description" : "One notification type's delivery channels for the caller.",
-        "properties" : {
-          "email" : {
-            "type" : "boolean",
-            "description" : "whether it is emailed"
-          },
-          "inApp" : {
-            "type" : "boolean",
-            "description" : "whether it appears in the in-app notification list"
-          },
-          "type" : {
-            "type" : "string",
-            "description" : "the notification type",
-            "enum" : [ "TASK_ASSIGNED", "TASK_COMPLETED", "TASK_REMINDER", "MEMBER_JOINED" ]
-          }
-        }
-      },
-      "NotificationSettingsBatchRequest" : {
-        "type" : "object",
-        "description" : "Request body for a batch update: each entry fully replaces that type's channels. Types the\n batch omits are left untouched.",
-        "properties" : {
-          "settings" : {
+          "entities" : {
             "type" : "array",
+            "description" : "Per-subject overrides; absent entries are removed.",
             "items" : {
-              "$ref" : "#/components/schemas/NotificationSettingEntry"
+              "$ref" : "#/components/schemas/EntityOverride"
             },
-            "minItems" : 1
+            "maxItems" : 256,
+            "minItems" : 0
+          },
+          "events" : {
+            "type" : "array",
+            "description" : "Per-event overrides; absent entries are removed.",
+            "items" : {
+              "$ref" : "#/components/schemas/EventOverride"
+            },
+            "maxItems" : 256,
+            "minItems" : 0
+          },
+          "quietHoursEnd" : {
+            "type" : "string",
+            "format" : "time-local"
+          },
+          "quietHoursStart" : {
+            "type" : "string",
+            "format" : "time-local"
           }
-        },
-        "required" : [ "settings" ]
+        }
+      },
+      "NotificationSettingsResponse" : {
+        "type" : "object",
+        "description" : "The caller's notification screen in one read: what they have overridden at each level, and what\n every configurable event resolves to. Listing every event rather than only the changed ones\n means a client never has to know the catalog's defaults itself.",
+        "properties" : {
+          "channels" : {
+            "$ref" : "#/components/schemas/ChannelOverride",
+            "description" : "the channel-wide overrides, each null where none is saved"
+          },
+          "emailCadence" : {
+            "type" : "string",
+            "description" : "how often email delivers; read-only while only one value exists",
+            "enum" : [ "IMMEDIATE" ]
+          },
+          "entities" : {
+            "type" : "array",
+            "description" : "one entry per configurable subject, each flag null where none is saved",
+            "items" : {
+              "$ref" : "#/components/schemas/EntityOverride"
+            }
+          },
+          "events" : {
+            "type" : "array",
+            "description" : "one entry per configurable event, resolved",
+            "items" : {
+              "$ref" : "#/components/schemas/EventSetting"
+            }
+          },
+          "pushCadence" : {
+            "type" : "string",
+            "description" : "how often push delivers; read-only while only one value exists",
+            "enum" : [ "IMMEDIATE" ]
+          },
+          "quietHoursEnd" : {
+            "type" : "string",
+            "format" : "time-local",
+            "description" : "when to resume"
+          },
+          "quietHoursStart" : {
+            "type" : "string",
+            "format" : "time-local",
+            "description" : "when to stop delivering, or null if there are no quiet hours"
+          }
+        }
       },
       "RecoveryCodesResponse" : {
         "type" : "object",

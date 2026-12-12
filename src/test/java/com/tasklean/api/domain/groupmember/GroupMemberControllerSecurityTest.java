@@ -5,6 +5,8 @@ import com.tasklean.api.auth.jwt.JwtService;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.groupmember.dto.GroupMemberResponse;
+import com.tasklean.api.domain.notificationsettings.GroupMemberSettingsService;
+import com.tasklean.api.domain.notificationsettings.dto.GroupMemberSettingsResponse;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRole;
 import com.tasklean.api.security.GroupSecurity;
@@ -52,6 +54,9 @@ class GroupMemberControllerSecurityTest {
 
     @MockitoBean
     private GroupMemberRepository groupMemberRepository;
+
+    @MockitoBean
+    private GroupMemberSettingsService groupMemberSettingsService;
 
     private static final String MEMBER_UID = "mem-1";
     private static final Long GROUP_ID = 10L;
@@ -206,6 +211,81 @@ class GroupMemberControllerSecurityTest {
     @Test
     void removeMember_callerNotInThatGroup_forbidden() throws Exception {
         mockMvc.perform(delete("/api/group-members/{memberUid}", MEMBER_UID).with(as(UserRole.USER)))
+                .andExpect(status().isForbidden());
+    }
+
+    // --- settings: the member themselves and nobody else, not even their group's admin ---
+
+    // Places the target membership, owned by the given user, without placing the caller: a self
+    // check never needs the caller's role, only whose membership this is.
+    private void membershipOwnedBy(Long ownerUserId) {
+        Group group = Group.builder().idGroup(GROUP_ID).build();
+        when(groupMemberRepository.findByUid(MEMBER_UID)).thenReturn(Optional.of(GroupMember.builder()
+                .uid(MEMBER_UID).role(GroupRole.GROUP_MEMBER).isActive(true)
+                .group(group).user(User.builder().idUser(ownerUserId).build())
+                .build()));
+    }
+
+    @Test
+    void getMyMemberSettings_ownMembership_ok() throws Exception {
+        membershipOwnedBy(USER_ID);
+        when(groupMemberSettingsService.getSettings(MEMBER_UID))
+                .thenReturn(new GroupMemberSettingsResponse(List.of(), List.of()));
+
+        mockMvc.perform(get("/api/group-members/{memberUid}/settings", MEMBER_UID)
+                        .with(as(UserRole.USER)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getMyMemberSettings_someoneElsesMembership_forbidden() throws Exception {
+        membershipOwnedBy(2L);
+
+        mockMvc.perform(get("/api/group-members/{memberUid}/settings", MEMBER_UID)
+                        .with(as(UserRole.USER)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getMyMemberSettings_adminOfThatGroup_forbidden() throws Exception {
+        // These are one person's private preferences, so running the group does not grant it.
+        targetMemberWithCallerAs(GroupRole.GROUP_ADMIN, 2L);
+
+        mockMvc.perform(get("/api/group-members/{memberUid}/settings", MEMBER_UID)
+                        .with(as(UserRole.USER)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getMyMemberSettings_platformSuperAdmin_forbidden() throws Exception {
+        membershipOwnedBy(2L);
+
+        mockMvc.perform(get("/api/group-members/{memberUid}/settings", MEMBER_UID)
+                        .with(as(UserRole.SUPER_ADMIN)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void replaceMyMemberSettings_ownMembership_ok() throws Exception {
+        membershipOwnedBy(USER_ID);
+        when(groupMemberSettingsService.replaceSettings(any(), any()))
+                .thenReturn(new GroupMemberSettingsResponse(List.of(), List.of()));
+
+        mockMvc.perform(put("/api/group-members/{memberUid}/settings", MEMBER_UID)
+                        .with(as(UserRole.USER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mutedEvents\":[\"ROUND_COMPLETED\"]}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void replaceMyMemberSettings_someoneElsesMembership_forbidden() throws Exception {
+        membershipOwnedBy(2L);
+
+        mockMvc.perform(put("/api/group-members/{memberUid}/settings", MEMBER_UID)
+                        .with(as(UserRole.USER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mutedEvents\":[\"ROUND_COMPLETED\"]}"))
                 .andExpect(status().isForbidden());
     }
 }

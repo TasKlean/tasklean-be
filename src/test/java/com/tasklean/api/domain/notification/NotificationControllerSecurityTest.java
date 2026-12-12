@@ -17,7 +17,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.util.List;
 
-import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -55,7 +55,8 @@ class NotificationControllerSecurityTest {
     }
 
     private static NotificationResponse response() {
-        return NotificationResponse.builder().id(1L).title("New task assigned").isRead(false).build();
+        return NotificationResponse.builder().uid("ntf-1").title("New task assigned")
+                .isRead(false).build();
     }
 
     // --- authentication required on all four ---
@@ -80,7 +81,7 @@ class NotificationControllerSecurityTest {
 
     @Test
     void markAsRead_unauthenticated_denied() throws Exception {
-        mockMvc.perform(patch("/api/notifications/5/read"))
+        mockMvc.perform(patch("/api/notifications/ntf-1/read"))
                 .andExpect(status().is4xxClientError());
     }
 
@@ -119,13 +120,13 @@ class NotificationControllerSecurityTest {
     }
 
     @Test
-    void markAsRead_authenticated_passesCallerAlongsideTheId() throws Exception {
-        when(notificationService.markAsRead(4L, 5L)).thenReturn(response());
+    void markAsRead_authenticated_passesCallerAlongsideTheUid() throws Exception {
+        when(notificationService.markAsRead(4L, "ntf-1")).thenReturn(response());
 
-        mockMvc.perform(patch("/api/notifications/5/read").with(as(4L)))
+        mockMvc.perform(patch("/api/notifications/ntf-1/read").with(as(4L)))
                 .andExpect(status().isOk());
 
-        verify(notificationService).markAsRead(4L, 5L);
+        verify(notificationService).markAsRead(4L, "ntf-1");
     }
 
     // --- cross-user isolation: the user acted on comes only from the token ---
@@ -155,15 +156,15 @@ class NotificationControllerSecurityTest {
     }
 
     @Test
-    void markAsRead_foreignNotificationId_stillScopedToTheCaller() throws Exception {
-        when(notificationService.markAsRead(eq(1L), anyLong())).thenReturn(response());
+    void markAsRead_someoneElsesNotificationUid_stillScopedToTheCaller() throws Exception {
+        when(notificationService.markAsRead(eq(1L), anyString())).thenReturn(response());
 
-        // Naming any id is allowed; the service is handed the caller's own id alongside it and
+        // Naming any uid is allowed; the service is handed the caller's own id alongside it and
         // answers 404 when the two do not belong together.
-        mockMvc.perform(patch("/api/notifications/999/read").with(as(1L)))
+        mockMvc.perform(patch("/api/notifications/ntf-somebody-else/read").with(as(1L)))
                 .andExpect(status().isOk());
 
-        verify(notificationService).markAsRead(1L, 999L);
-        verify(notificationService, never()).markAsRead(999L, 999L);
+        verify(notificationService).markAsRead(1L, "ntf-somebody-else");
+        verify(notificationService, never()).markAsRead(999L, "ntf-somebody-else");
     }
 }
