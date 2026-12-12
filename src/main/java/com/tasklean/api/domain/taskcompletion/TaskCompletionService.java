@@ -116,7 +116,7 @@ public class TaskCompletionService {
         List<TaskCompletion> read = after == null
                 ? taskCompletionRepository.findHistory(task.getIdTask(), Limit.of(limit + 1))
                 : taskCompletionRepository.findHistoryAfter(task.getIdTask(), after.timestamp(),
-                        after.id(), Limit.of(limit + 1));
+                        after.uid(), Limit.of(limit + 1));
         List<TaskCompletion> items = read.size() > limit ? read.subList(0, limit) : read;
 
         // One lookup for the page, like the board's: a history of proof photos is one query.
@@ -130,7 +130,7 @@ public class TaskCompletionService {
                         .toList())
                 .nextCursor(read.size() > limit
                         ? keysetCursor.encode(items.getLast().getDateCompleted(),
-                                items.getLast().getIdTaskCompletion())
+                                items.getLast().getUid())
                         : null)
                 .total(taskCompletionRepository.countByTask(task.getIdTask()))
                 .build();

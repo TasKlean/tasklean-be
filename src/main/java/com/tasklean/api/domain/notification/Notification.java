@@ -23,10 +23,14 @@ public class Notification {
     @Column(name = "id_notification")
     private Long idNotification;
 
+    // How the API addresses this notification, its primary key staying internal.
+    @Column(name = "uid", unique = true, nullable = false, length = 500)
+    private String uid;
+
     @Column(name = "type", nullable = false, length = 50)
     private String type;
 
-    @Column(name = "title", nullable = false, length = 255)
+    @Column(name = "title", nullable = false)
     private String title;
 
     @Column(name = "message", nullable = false, columnDefinition = "TEXT")

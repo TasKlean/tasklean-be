@@ -16,24 +16,32 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class KeysetCursorTest {
 
+    private static final String UID = "al-7f3c";
+
     private final KeysetCursor keysetCursor = new KeysetCursor();
+
+    private static String cursorHolding(String payload) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes());
+    }
 
     @Test
     void decode_aCursorThisComponentEncoded_returnsTheSamePosition() {
         LocalDateTime when = LocalDateTime.now(ZoneOffset.UTC);
 
-        KeysetCursor.Position position = keysetCursor.decode(keysetCursor.encode(when, 42L));
+        KeysetCursor.Position position = keysetCursor.decode(keysetCursor.encode(when, UID));
 
         assertThat(position.timestamp()).isEqualTo(when);
-        assertThat(position.id()).isEqualTo(42L);
+        assertThat(position.uid()).isEqualTo(UID);
     }
 
     @Test
-    void encode_always_hidesTheSortKeyItCarries() {
-        // It is handed to a client, so it must not read as a row id to tamper with.
-        String cursor = keysetCursor.encode(LocalDateTime.of(2026, 11, 6, 12, 0), 42L);
+    void encode_always_carriesTheUidAndNoRowId() {
+        // Base64 is encoding, not secrecy - the payload reads straight out of a cursor, which is
+        // why the tiebreak is the uid rather than a row id.
+        String decoded = new String(Base64.getUrlDecoder()
+                .decode(keysetCursor.encode(LocalDateTime.of(2026, 11, 6, 12, 0), UID)));
 
-        assertThat(cursor).doesNotContain("42").doesNotContain("2026");
+        assertThat(decoded).isEqualTo("v2|2026-11-06T12:00|" + UID);
     }
 
     @Test
@@ -51,21 +59,34 @@ class KeysetCursorTest {
     }
 
     @Test
-    void decode_tamperedCursor_isRefusedRatherThanReadAsTheFirstPage() {
-        // Silently starting over would loop a retrying client across page one forever.
-        String tampered = Base64.getUrlEncoder().withoutPadding()
-                .encodeToString("2026-11-06T12:00|not-a-number".getBytes());
-
-        assertThatThrownBy(() -> keysetCursor.decode(tampered))
+    void decode_cursorFromTheRowIdFormat_isRefusedRatherThanReadAsAUid() {
+        // Why the payload carries a marker: "123" is a valid uid, so a cursor from the old shape
+        // would otherwise resume from a position no row occupies and return the wrong page.
+        assertThatThrownBy(() -> keysetCursor.decode(cursorHolding("2026-11-06T12:00|123")))
                 .isInstanceOf(InvalidRequestException.class);
     }
 
     @Test
-    void decode_cursorMissingItsRowId_isRefused() {
-        String halfACursor = Base64.getUrlEncoder().withoutPadding()
-                .encodeToString("2026-11-06T12:00".getBytes());
-
-        assertThatThrownBy(() -> keysetCursor.decode(halfACursor))
+    void decode_cursorWithAnUnparseableTimestamp_isRefused() {
+        assertThatThrownBy(() -> keysetCursor.decode(cursorHolding("v2|not-a-moment|" + UID)))
                 .isInstanceOf(InvalidRequestException.class);
+    }
+
+    @Test
+    void decode_cursorMissingItsUid_isRefused() {
+        // Silently starting over would loop a retrying client across page one forever.
+        assertThatThrownBy(() -> keysetCursor.decode(cursorHolding("v2|2026-11-06T12:00")))
+                .isInstanceOf(InvalidRequestException.class);
+        assertThatThrownBy(() -> keysetCursor.decode(cursorHolding("v2|2026-11-06T12:00| ")))
+                .isInstanceOf(InvalidRequestException.class);
+    }
+
+    @Test
+    void decode_uidHoldingTheSeparator_survivesWhole() {
+        // The split is limited, so a uid carrying the separator is not cut in half.
+        KeysetCursor.Position position =
+                keysetCursor.decode(cursorHolding("v2|2026-11-06T12:00|od|d"));
+
+        assertThat(position.uid()).isEqualTo("od|d");
     }
 }

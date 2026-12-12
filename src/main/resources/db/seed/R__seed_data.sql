@@ -251,9 +251,12 @@ AND NOT EXISTS (SELECT 1 FROM task_completion tc WHERE tc.task_id = t.id_task AN
 
 -- ============================================================================
 -- NOTIFICATIONS (mix of read and unread)
+-- The uid is generated per row for the same reason audit_log's is: notification.uid is NOT NULL
+-- with no default (V41 backfilled rather than defaulted), so leaving it out fails on a fresh
+-- database.
 -- ============================================================================
-INSERT INTO notification (type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
-SELECT 'TASK_ASSIGNED', 'New task assigned', 'You have been assigned "Clean kitchen counters"',
+INSERT INTO notification (uid, type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
+SELECT gen_random_uuid()::text, 'TASK_ASSIGNED', 'New task assigned', 'You have been assigned "Clean kitchen counters"',
        FALSE, NULL,
        (SELECT id_user FROM "user" WHERE email = 'bob@example.com'),
        (SELECT id_user FROM "user" WHERE email = 'alice@example.com'),
@@ -261,8 +264,8 @@ SELECT 'TASK_ASSIGNED', 'New task assigned', 'You have been assigned "Clean kitc
        (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')
 WHERE NOT EXISTS (SELECT 1 FROM notification WHERE title = 'New task assigned' AND user_id = (SELECT id_user FROM "user" WHERE email = 'bob@example.com') AND task_id = (SELECT id_task FROM task WHERE name = 'Clean kitchen counters'));
 
-INSERT INTO notification (type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
-SELECT 'TASK_ASSIGNED', 'New task assigned', 'You have been assigned "Deep clean bathroom"',
+INSERT INTO notification (uid, type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
+SELECT gen_random_uuid()::text, 'TASK_ASSIGNED', 'New task assigned', 'You have been assigned "Deep clean bathroom"',
        TRUE, NOW() - INTERVAL '1 day',
        (SELECT id_user FROM "user" WHERE email = 'charlie@example.com'),
        (SELECT id_user FROM "user" WHERE email = 'alice@example.com'),
@@ -270,8 +273,8 @@ SELECT 'TASK_ASSIGNED', 'New task assigned', 'You have been assigned "Deep clean
        (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')
 WHERE NOT EXISTS (SELECT 1 FROM notification WHERE title = 'New task assigned' AND user_id = (SELECT id_user FROM "user" WHERE email = 'charlie@example.com') AND task_id = (SELECT id_task FROM task WHERE name = 'Deep clean bathroom'));
 
-INSERT INTO notification (type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
-SELECT 'TASK_COMPLETED', 'Task completed', 'Bob completed "Fix leaky faucet"',
+INSERT INTO notification (uid, type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
+SELECT gen_random_uuid()::text, 'ROUND_COMPLETED', 'Task completed', 'Bob completed "Fix leaky faucet"',
        TRUE, NOW() - INTERVAL '2 days',
        (SELECT id_user FROM "user" WHERE email = 'alice@example.com'),
        (SELECT id_user FROM "user" WHERE email = 'bob@example.com'),
@@ -279,8 +282,8 @@ SELECT 'TASK_COMPLETED', 'Task completed', 'Bob completed "Fix leaky faucet"',
        (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')
 WHERE NOT EXISTS (SELECT 1 FROM notification WHERE title = 'Task completed' AND user_id = (SELECT id_user FROM "user" WHERE email = 'alice@example.com') AND task_id = (SELECT id_task FROM task WHERE name = 'Fix leaky faucet'));
 
-INSERT INTO notification (type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
-SELECT 'TASK_REMINDER', 'Task reminder', 'Don''t forget to "Mow the lawn" this weekend',
+INSERT INTO notification (uid, type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
+SELECT gen_random_uuid()::text, 'TASK_DUE_SOON', 'Task reminder', 'Don''t forget to "Mow the lawn" this weekend',
        FALSE, NULL,
        (SELECT id_user FROM "user" WHERE email = 'charlie@example.com'),
        NULL,
@@ -288,8 +291,8 @@ SELECT 'TASK_REMINDER', 'Task reminder', 'Don''t forget to "Mow the lawn" this w
        (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')
 WHERE NOT EXISTS (SELECT 1 FROM notification WHERE title = 'Task reminder' AND user_id = (SELECT id_user FROM "user" WHERE email = 'charlie@example.com') AND task_id = (SELECT id_task FROM task WHERE name = 'Mow the lawn'));
 
-INSERT INTO notification (type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
-SELECT 'MEMBER_JOINED', 'New member', 'Alice joined "Family Home"',
+INSERT INTO notification (uid, type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
+SELECT gen_random_uuid()::text, 'MEMBER_JOINED', 'New member', 'Alice joined "Family Home"',
        TRUE, NOW() - INTERVAL '5 days',
        (SELECT id_user FROM "user" WHERE email = 'charlie@example.com'),
        (SELECT id_user FROM "user" WHERE email = 'alice@example.com'),
@@ -348,13 +351,37 @@ SELECT id_user, 'DARK', 'SL' FROM "user" WHERE email = 'alice@example.com'
 ON CONFLICT (user_id) DO NOTHING;
 
 -- ============================================================================
--- NOTIFICATION SETTINGS (only Alice has saved rows, and only for two types;
--- every other user/type exercises the lazy default path with no row present)
+-- NOTIFICATION SETTINGS (only Bob has any, one choice at each of the three
+-- account levels plus one group silence, so the resolver's precedence is
+-- visible in dev without a test; every other user stores no document at all
+-- and reads exactly as the catalog declares)
 -- ============================================================================
-INSERT INTO notification_settings (user_id, type, in_app, email)
-SELECT id_user, 'TASK_COMPLETED', TRUE, FALSE FROM "user" WHERE email = 'alice@example.com'
-ON CONFLICT (user_id, type) DO NOTHING;
 
-INSERT INTO notification_settings (user_id, type, in_app, email)
-SELECT id_user, 'TASK_REMINDER', FALSE, FALSE FROM "user" WHERE email = 'alice@example.com'
-ON CONFLICT (user_id, type) DO NOTHING;
+-- Both scopes land on bob@ because he is a seeded account that signs in with a
+-- password, so the whole chain is reachable in one dev session.
+-- Channel: no email about anything. Entity: nothing about rounds of a task on
+-- push. Event, and the point of the three levels: being assigned a task still
+-- reaches him by email despite the channel being off above it.
+INSERT INTO user_settings (user_id, notifications)
+SELECT id_user, '{
+  "channels": {"email": false},
+  "entities": {"TASK_COMPLETION": {"push": false}},
+  "events":   {"TASK_ASSIGNED": {"email": true}}
+}'::jsonb
+FROM "user" WHERE email = 'bob@example.com'
+ON CONFLICT (user_id) DO UPDATE SET notifications = EXCLUDED.notifications;
+
+-- A group choice, which can only ever narrow: Bob hears nothing about somebody
+-- being added to the first group he belongs to. MEMBER_ADDED rather than any
+-- quieter event on purpose - it is push-on by default, so the narrowing is
+-- visible in the resolved answer instead of agreeing with it.
+INSERT INTO group_member_settings (group_member_id, notifications)
+SELECT id_group_member, '{"muted": ["MEMBER_ADDED"]}'::jsonb FROM (
+    SELECT gm.id_group_member
+    FROM group_member gm
+    JOIN "user" u ON u.id_user = gm.user_id
+    WHERE u.email = 'bob@example.com' AND gm.is_active = TRUE
+    ORDER BY gm.id_group_member
+    LIMIT 1
+) first_membership
+ON CONFLICT (group_member_id) DO NOTHING;

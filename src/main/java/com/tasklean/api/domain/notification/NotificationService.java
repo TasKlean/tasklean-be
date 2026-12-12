@@ -12,7 +12,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * Manages user notifications — read queries, unread counts, and marking notifications read.
+ * The caller's own notifications — read queries, unread counts, and marking one read. Every method
+ * takes the caller's user id and scopes its query by it, so a notification is only ever reachable
+ * by the person it belongs to.
  */
 @Service
 @RequiredArgsConstructor
@@ -22,49 +24,55 @@ public class NotificationService {
     private final Clock clock;
 
     /**
-     * Returns all notifications for a user, newest first.
+     * Returns the caller's notifications, newest first.
      *
-     * @param userId the user id
-     * @return the user's notifications
+     * @param userId the caller's user id
+     * @return the caller's notifications
      */
-    public List<NotificationResponse> getNotificationsByUser(Long userId) {
+    public List<NotificationResponse> getMyNotifications(Long userId) {
         return notificationRepository.findByUserIdUserOrderByDateCreatedDesc(userId).stream()
                 .map(NotificationResponse::from)
                 .toList();
     }
 
     /**
-     * Returns a user's unread notifications, newest first.
+     * Returns the caller's unread notifications, newest first.
      *
-     * @param userId the user id
-     * @return the user's unread notifications
+     * @param userId the caller's user id
+     * @return the caller's unread notifications
      */
-    public List<NotificationResponse> getUnreadNotificationsByUser(Long userId) {
+    public List<NotificationResponse> getMyUnreadNotifications(Long userId) {
         return notificationRepository.findByUserIdUserAndIsReadFalseOrderByDateCreatedDesc(userId).stream()
                 .map(NotificationResponse::from)
                 .toList();
     }
 
     /**
-     * Returns the count of a user's unread notifications.
+     * Returns the count of the caller's unread notifications.
      *
-     * @param userId the user id
+     * @param userId the caller's user id
      * @return the unread count
      */
-    public long getUnreadCount(Long userId) {
+    public long getMyUnreadCount(Long userId) {
         return notificationRepository.countByUserIdUserAndIsReadFalse(userId);
     }
 
     /**
-     * Marks a notification as read and stamps the read time.
+     * Marks one of the caller's notifications as read and stamps the read time.
      *
-     * @param id the notification id
+     * <p>Ownership is part of the lookup rather than a separate check, so another person's
+     * notification is indistinguishable from one that does not exist — a 403 here would confirm
+     * which uids are real.
+     *
+     * @param userId the caller's user id
+     * @param uid    the notification's uid
      * @return the updated notification
-     * @throws ResourceNotFoundException if no notification has that id
+     * @throws ResourceNotFoundException if the caller has no notification with that uid
      */
     @Transactional
-    public NotificationResponse markAsRead(Long id) {
-        Notification notification = notificationRepository.findById(id)
+    public NotificationResponse markAsRead(Long userId, String uid) {
+        Notification notification = notificationRepository
+                .findByUidAndUserIdUser(uid, userId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.NOTIFICATION_NOT_FOUND));
         notification.setIsRead(true);
         notification.setReadAt(LocalDateTime.now(clock));

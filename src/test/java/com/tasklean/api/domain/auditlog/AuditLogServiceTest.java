@@ -406,10 +406,10 @@ class AuditLogServiceTest {
 
         RecordedQuery recorded = appliedFluentQuery();
         assertThat(recorded.limit).isEqualTo(21);
-        // Both keys in this order: the id alone cannot order a feed, and the timestamp alone
-        // cannot break a tie inside it.
+        // Both keys in this order, and the tiebreak must be the same column AuditLogSpecs.after
+        // compares: a page ordered by one key and resumed on another skips rows.
         assertThat(recorded.sort).isEqualTo(
-                Sort.by(Sort.Direction.DESC, "dateCreated").and(Sort.by(Sort.Direction.DESC, "idAuditLog")));
+                Sort.by(Sort.Direction.DESC, "dateCreated").and(Sort.by(Sort.Direction.DESC, "uid")));
     }
 
     @Test
@@ -439,7 +439,7 @@ class AuditLogServiceTest {
         groupExists();
         Specification<AuditLog> feed = Specification.unrestricted();
         when(auditLogFilter.narrow(any(), any(), any())).thenReturn(feed);
-        when(keysetCursor.decode("page-2")).thenReturn(new KeysetCursor.Position(NOW, 9L));
+        when(keysetCursor.decode("page-2")).thenReturn(new KeysetCursor.Position(NOW, "al-9"));
         whenFeedHolds(List.of());
 
         AuditLogQueryRequest request = query(20);

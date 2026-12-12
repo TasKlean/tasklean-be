@@ -1,5 +1,6 @@
 package com.tasklean.api.domain.auditlog;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 /**
@@ -11,6 +12,10 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  * @param from  its value before the update, or null when withheld or previously empty
  * @param to    its value after the update, or null when withheld or now empty
  */
+// Hibernate builds its own Jackson mapper, which fails on a key it cannot map. Entries are
+// append-only and never rewritten, so without this a retired field would make every entry
+// holding it permanently unreadable.
+@JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record AuditFieldChange(String field, String from, String to) {
 

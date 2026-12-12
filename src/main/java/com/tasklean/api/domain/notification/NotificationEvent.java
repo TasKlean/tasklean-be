@@ -1,0 +1,365 @@
+package com.tasklean.api.domain.notification;
+
+import lombok.Getter;
+
+import java.util.Set;
+
+import static com.tasklean.api.domain.notification.ContextField.ACTOR;
+import static com.tasklean.api.domain.notification.ContextField.CHANGED_FIELDS;
+import static com.tasklean.api.domain.notification.ContextField.DUE_DATE;
+import static com.tasklean.api.domain.notification.ContextField.GROUP;
+import static com.tasklean.api.domain.notification.ContextField.RECURRENCE;
+import static com.tasklean.api.domain.notification.ContextField.STAKE;
+import static com.tasklean.api.domain.notification.ContextField.TARGET;
+import static com.tasklean.api.domain.notification.ContextField.TASK;
+
+/**
+ * Every notification the app raises, and everything that is true of it: what it is about, whether
+ * a user may switch it off, who hears it, which channels carry it by default, what context it
+ * travels with, and whether a failed publish fails the request that caused it.
+ *
+ * <p>The one place events are declared. Adding or removing one touches no schema, no queue
+ * topology and no API shape — the settings tables store a name, so the catalog stays data.
+ */
+@Getter
+public enum NotificationEvent {
+
+    // ---------- TASK ----------
+
+    /** A task's own fields changed. Category, tags and the photo are deliberately not notified. */
+    TASK_UPDATED(
+            NotificationEntityType.TASK,
+            Set.of(RecipientRule.STAKE),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TASK, STAKE, CHANGED_FIELDS)
+    ),
+
+    /** Somebody was given a task. The strongest event in the app. */
+    TASK_ASSIGNED(
+            NotificationEntityType.TASK,
+            Set.of(RecipientRule.SELF),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TASK, TARGET)
+    ),
+
+    /** An assignee took a task on, so the group knows somebody is on it. */
+    TASK_CLAIMED(
+            NotificationEntityType.TASK,
+            Set.of(RecipientRule.GROUP),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TASK, RECURRENCE)
+    ),
+
+
+    /** A round ended and the task went back to whoever it normally belongs to. */
+    TASK_HANDED_BACK(
+            NotificationEntityType.TASK,
+            Set.of(RecipientRule.SELF),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, TASK, TARGET, RECURRENCE)
+    ),
+
+
+    /** A membership ended and its tasks came loose. */
+    TASK_RELEASED(
+            NotificationEntityType.TASK,
+            Set.of(RecipientRule.ADMINS),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TASK),
+            true //the admin gets notified that the tasks were released
+    ),
+
+    /** A task was retired. */
+    TASK_ARCHIVED(
+            NotificationEntityType.TASK,
+            Set.of(RecipientRule.STAKE),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TASK, STAKE)
+    ),
+
+    /** A task was deleted. */
+    TASK_DELETED(
+            NotificationEntityType.TASK,
+            Set.of(RecipientRule.STAKE),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TASK, STAKE)
+    ),
+
+    /** A member nudged the assignee to complete the task. */
+    TASK_NUDGED(
+            NotificationEntityType.TASK,
+            Set.of(RecipientRule.SELF),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TASK, TARGET, DUE_DATE)
+    ),
+
+    /** A task is coming due soon. Raised by a sweep, so there is no actor. */
+    TASK_DUE_SOON(
+            NotificationEntityType.TASK,
+            Set.of(RecipientRule.SELF_ELSE_GROUP),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, TASK, TARGET, DUE_DATE)
+    ),
+
+    /** A task has reached its due instant. Raised by a sweep, so there is no actor. */
+    TASK_DUE_NOW(
+            NotificationEntityType.TASK,
+            Set.of(RecipientRule.SELF_ELSE_GROUP),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, TASK, TARGET, DUE_DATE)
+    ),
+
+    // ---------- TASK_COMPLETION ----------
+
+    /** A round was recorded as done. */
+    ROUND_COMPLETED(
+            NotificationEntityType.TASK_COMPLETION,
+            Set.of(RecipientRule.STAKE),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TASK, STAKE, DUE_DATE)
+    ),
+
+    /** A round was skipped. */
+    ROUND_SKIPPED(
+            NotificationEntityType.TASK_COMPLETION,
+            Set.of(RecipientRule.STAKE),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TASK, STAKE, DUE_DATE)
+    ),
+
+
+    /** A round went by and nobody did it. */
+    ROUND_MISSED(
+            NotificationEntityType.TASK_COMPLETION,
+            Set.of(RecipientRule.STAKE, RecipientRule.ADMINS),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, TASK, STAKE, DUE_DATE)
+    ),
+
+    /** A recorded round was undone, putting the task back on the board. */
+    ROUND_UNDONE(
+            NotificationEntityType.TASK_COMPLETION,
+            Set.of(RecipientRule.STAKE),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TASK, STAKE, DUE_DATE)
+    ),
+
+    // ---------- GROUP ----------
+
+    /** The group was renamed, or its photo changed. */
+    GROUP_UPDATED(
+            NotificationEntityType.GROUP,
+            Set.of(RecipientRule.GROUP),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, CHANGED_FIELDS)
+    ),
+
+    /** The invite code was rotated, so the old one has stopped working. */
+    INVITE_CODE_ROTATED(
+            NotificationEntityType.GROUP,
+            Set.of(RecipientRule.ADMINS),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR)
+    ),
+
+    /** The group was deleted, so everybody's tasks in it are gone. */
+    GROUP_DELETED(
+            NotificationEntityType.GROUP,
+            Set.of(RecipientRule.GROUP),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR)
+    ),
+
+    // ---------- GROUP_MEMBER ----------
+
+    /** Somebody let themselves in with the invite code. */
+    MEMBER_JOINED(
+            NotificationEntityType.GROUP_MEMBER,
+            Set.of(RecipientRule.GROUP),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TARGET)
+    ),
+
+    /** An admin added somebody, who did not ask to be added. */
+    MEMBER_ADDED(
+            NotificationEntityType.GROUP_MEMBER,
+            Set.of(RecipientRule.SELF, RecipientRule.GROUP),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TARGET)
+    ),
+
+    /** Somebody left of their own accord. */
+    MEMBER_LEFT(
+            NotificationEntityType.GROUP_MEMBER,
+            Set.of(RecipientRule.GROUP),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TARGET)
+    ),
+
+    /** An admin removed somebody. */
+    MEMBER_REMOVED(
+            NotificationEntityType.GROUP_MEMBER,
+            Set.of(RecipientRule.SELF, RecipientRule.GROUP),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TARGET)
+    ),
+
+    /** Somebody was promoted or demoted. */
+    MEMBER_ROLE_CHANGED(
+            NotificationEntityType.GROUP_MEMBER,
+            Set.of(RecipientRule.SELF),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TARGET)
+    ),
+
+    /** The longest-standing survivor inherited the group, without asking for it. */
+    MEMBER_INHERITED_ADMIN(
+            NotificationEntityType.GROUP_MEMBER,
+            Set.of(RecipientRule.SELF),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, TARGET)
+    ),
+
+    /** A former member was let back in on their original membership. */
+    MEMBER_READMITTED(
+            NotificationEntityType.GROUP_MEMBER,
+            Set.of(RecipientRule.SELF, RecipientRule.GROUP),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TARGET)
+    ),
+
+    // ---------- ACCOUNT ----------
+    // Not configurable, email only, always to the subject.
+    // The failsRequest is deliverability: true -> fails request, false -> carries on
+
+    /** The code a registration is waiting for. */
+    VERIFICATION_CODE_SENT(true),
+    /** The same code, asked for again — a resend has no silent branch, so it may fail loudly. */
+    VERIFICATION_CODE_RESENT(true),
+    /** The account is ready to use. */
+    WELCOME(false),
+    /** Registration was attempted on an address that already has an account. */
+    REGISTRATION_ON_EXISTING_EMAIL(true),
+    /** The reset link. Advisory because the enumeration-safe path has a branch that sends nothing. */
+    PASSWORD_RESET_LINK(false),
+    /** A reset was asked for on an account that only signs in with Google. */
+    PASSWORD_RESET_ON_GOOGLE_ACCOUNT(false),
+    /** The password changed. */
+    PASSWORD_CHANGED(false),
+    /** A password was set on an account that had only Google. */
+    PASSWORD_SET(false),
+    /** Google was linked to the account. */
+    GOOGLE_LINKED(false),
+    /** Google was unlinked from the account. */
+    GOOGLE_UNLINKED(false),
+    /** The account was deactivated. */
+    ACCOUNT_DEACTIVATED(false),
+    /** Two-factor was turned on. */
+    TWO_FACTOR_ENABLED(false),
+    /** Two-factor was turned off. */
+    TWO_FACTOR_DISABLED(false),
+    /** The recovery codes were replaced. */
+    RECOVERY_CODES_REGENERATED(false),
+    /** A recovery code was spent to sign in. */
+    RECOVERY_CODE_USED(false),
+    /** A sign-in from a device the account had not used before. */
+    NEW_DEVICE_SIGN_IN(false);
+
+
+    /** What the event is about, and the subject it is grouped under on the settings screen. */
+    private final NotificationEntityType entity;
+
+    /** Whether a user may switch this event off: {@code USER} if so, {@code ACCOUNT} if not. */
+    private final NotificationClass notificationClass;
+
+    /** How the audience is derived. Several rules are applied as a union. */
+    private final Set<RecipientRule> recipients;
+
+    // The channels on for somebody who has never opened settings, and always eligible ones.
+    // Push is on for every group event: it cannot fire until the browser permission is granted,
+    // so accepting that prompt is the opt-in and every notification links to the settings screen.
+    // Email stays off - a message per event is a different proposition, and cadence covers it.
+    private final Set<NotificationChannel> defaultChannels;
+
+    /** The context fields a producer must fill when raising this event. */
+    private final Set<ContextField> context;
+
+    // False almost everywhere - nobody needs their own action read back to them - and true only
+    // where the notification is about a side effect its actor did not ask for.
+    /** Whether whoever caused the event also hears about it. */
+    private final boolean includeActor;
+
+    /** Whether a failed publish fails the request that raised the event. */
+    private final boolean failsRequest;
+
+    NotificationEvent(NotificationEntityType entity, Set<RecipientRule> recipients,
+                      Set<NotificationChannel> defaultChannels, Set<ContextField> context) {
+        this(entity, recipients, defaultChannels, context, false);
+    }
+
+    NotificationEvent(NotificationEntityType entity, Set<RecipientRule> recipients,
+                      Set<NotificationChannel> defaultChannels, Set<ContextField> context,
+                      boolean includeActor) {
+        this.entity = entity;
+        this.notificationClass = NotificationClass.USER;
+        this.recipients = recipients;
+        this.defaultChannels = defaultChannels;
+        this.context = context;
+        this.includeActor = includeActor;
+        // A group event never fails the request that raised it: the task was already saved.
+        this.failsRequest = false;
+    }
+
+    // An ACCOUNT event varies only in whether a failed publish fails the request, so everything
+    // else is fixed here rather than repeated forty times.
+    NotificationEvent(boolean failsRequest) {
+        this.entity = NotificationEntityType.ACCOUNT;
+        this.notificationClass = NotificationClass.ACCOUNT;
+        this.recipients = Set.of(RecipientRule.SELF);
+        this.defaultChannels = Set.of(NotificationChannel.EMAIL);
+        this.context = Set.of();
+        this.includeActor = true;
+        this.failsRequest = failsRequest;
+    }
+
+    /**
+     * Which channels this event may ever use. Derived from the class rather than declared: a
+     * group event is offered on both, an account notice is email only.
+     *
+     * @return the channels a user may switch on
+     */
+    public Set<NotificationChannel> getEligibleChannels() {
+        return notificationClass == NotificationClass.ACCOUNT
+                ? Set.of(NotificationChannel.EMAIL)
+                : Set.of(NotificationChannel.EMAIL, NotificationChannel.PUSH);
+    }
+
+    /**
+     * Whether this event is configurable, and so belongs on the settings screen.
+     *
+     * @return {@code true} for a {@link NotificationClass#USER} event
+     */
+    public boolean isConfigurable() {
+        return notificationClass == NotificationClass.USER;
+    }
+
+    /**
+     * Looks up a stored name, tolerating one the catalog no longer has. The settings tables keep a
+     * name rather than a constrained value so the catalog can change without a migration, which
+     * means a read has to survive finding a event that has since been removed.
+     *
+     * @param name the stored name, possibly null or unknown
+     * @return the matching constant, or empty if there is none
+     */
+    public static java.util.Optional<NotificationEvent> find(String name) {
+        if (name == null) {
+            return java.util.Optional.empty();
+        }
+        for (NotificationEvent candidate : values()) {
+            if (candidate.name().equals(name)) {
+                return java.util.Optional.of(candidate);
+            }
+        }
+        return java.util.Optional.empty();
+    }
+}

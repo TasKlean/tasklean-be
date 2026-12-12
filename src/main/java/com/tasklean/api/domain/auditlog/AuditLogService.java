@@ -30,10 +30,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AuditLogService {
 
-    // The feed's sort key, and the one the cursor encodes - the row id breaks a tie on the
-    // timestamp so two entries written in the same instant cannot repeat across pages.
+    // Must match AuditLogSpecs.after exactly - a page ordered by one key and resumed on another
+    // skips rows - and needs the tiebreak, or entries sharing an instant repeat across pages.
     private static final Sort NEWEST_FIRST =
-            Sort.by(Sort.Direction.DESC, "dateCreated").and(Sort.by(Sort.Direction.DESC, "idAuditLog"));
+            Sort.by(Sort.Direction.DESC, "dateCreated").and(Sort.by(Sort.Direction.DESC, "uid"));
 
     private final AuditLogRepository auditLogRepository;
     private final AuditContext auditContext;
@@ -176,7 +176,7 @@ public class AuditLogService {
         int limit = pageSize(query);
         KeysetCursor.Position after = keysetCursor.decode(query.getCursor());
         Specification<AuditLog> onePage = after == null
-                ? feed : feed.and(AuditLogSpecs.after(after.timestamp(), after.id()));
+                ? feed : feed.and(AuditLogSpecs.after(after.timestamp(), after.uid()));
 
         List<AuditLog> read = auditLogRepository.findBy(onePage.and(AuditLogSpecs.withActorFetched()),
                 q -> q.sortBy(NEWEST_FIRST).limit(limit + 1).all());
@@ -186,7 +186,7 @@ public class AuditLogService {
                 .items(toResponses(entries, ipVisibleTo))
                 .nextCursor(read.size() > limit
                         ? keysetCursor.encode(entries.getLast().getDateCreated(),
-                                entries.getLast().getIdAuditLog())
+                                entries.getLast().getUid())
                         : null)
                 .total(auditLogRepository.count(feed))
                 .build();

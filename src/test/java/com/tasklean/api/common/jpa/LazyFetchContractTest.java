@@ -2,6 +2,7 @@ package com.tasklean.api.common.jpa;
 
 import com.tasklean.api.domain.category.CategoryRepository;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
+import com.tasklean.api.domain.notification.NotificationRepository;
 import com.tasklean.api.domain.tag.TagRepository;
 import com.tasklean.api.domain.task.TaskRepository;
 import com.tasklean.api.domain.taskcompletion.TaskCompletionRepository;
@@ -74,6 +75,19 @@ class LazyFetchContractTest {
     }
 
     @Test
+    void notificationFinders_fetchTheActorTheTaskAndTheGroup() throws Exception {
+        // NotificationResponse names all three by uid, which a proxy cannot serve, and none of
+        // the three endpoints is transactional - a missing path is a 500 on reading the list.
+        assertFetches(NotificationRepository.class, "findByUserIdUserOrderByDateCreatedDesc",
+                new Class<?>[]{Long.class}, "createdBy", "task", "group");
+        assertFetches(NotificationRepository.class,
+                "findByUserIdUserAndIsReadFalseOrderByDateCreatedDesc",
+                new Class<?>[]{Long.class}, "createdBy", "task", "group");
+        assertFetches(NotificationRepository.class, "findByUidAndUserIdUser",
+                new Class<?>[]{String.class, Long.class}, "createdBy", "task", "group");
+    }
+
+    @Test
     void choreNameFinder_staysLean() throws Exception {
         // TaskNameResponse names nothing but the chore itself, so there is no association to
         // fetch - and nothing may be added to it that would need one, the picker being a read
@@ -120,7 +134,7 @@ class LazyFetchContractTest {
         assertFetches(TaskCompletionRepository.class, "findHistory",
                 new Class<?>[]{Long.class, Limit.class}, "task", "attributedTo.user");
         assertFetches(TaskCompletionRepository.class, "findHistoryAfter",
-                new Class<?>[]{Long.class, LocalDateTime.class, Long.class, Limit.class},
+                new Class<?>[]{Long.class, LocalDateTime.class, String.class, Limit.class},
                 "task", "attributedTo.user");
     }
 

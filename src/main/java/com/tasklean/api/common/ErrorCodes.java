@@ -56,6 +56,12 @@ public final class ErrorCodes {
     /** Only the newest entry in a chore's history can be undone, and this one is not it. */
     public static final String TASK_COMPLETION_NOT_LATEST = "TASK_COMPLETION_NOT_LATEST";
 
+    /** Quiet hours were sent with only one end of the window. */
+    public static final String NOTIFICATION_QUIET_HOURS_INCOMPLETE = "NOTIFICATION_QUIET_HOURS_INCOMPLETE";
+
+    /** An account notice was named as something to configure; those are never offered as settings. */
+    public static final String NOTIFICATION_EVENT_NOT_CONFIGURABLE = "NOTIFICATION_EVENT_NOT_CONFIGURABLE";
+
     private ErrorCodes() {
     }
 }
