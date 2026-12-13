@@ -1,15 +1,18 @@
 package com.tasklean.api.domain.notification.dispatch;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Delivers a raised event by dispatching it in this process, which is what the pipeline does until
- * a broker sits in the middle. Swapping in the queue means replacing this adapter and nothing else.
+ * Delivers a raised event by dispatching it in this process, for a run with no broker at all
+ * ({@code notifications.transport=inprocess}). The broker is the default; this is what keeps the
+ * application startable without one.
  */
 @Component
+@ConditionalOnProperty(name = "notifications.transport", havingValue = "inprocess")
 public class InProcessNotificationPublisher implements NotificationPublisher {
 
     private final NotificationDispatcher notificationDispatcher;

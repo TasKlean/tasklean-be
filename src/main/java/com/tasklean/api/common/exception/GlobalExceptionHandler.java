@@ -234,6 +234,19 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(ApiResponse.error(ex.getMessage(), ErrorCodes.EMAIL_DELIVERY_FAILED));
     }
+
+    /**
+     * A notification the flow depends on could not be handed to the broker.
+     *
+     * @param ex the thrown exception
+     * @return a 503 response with the message and {@code NOTIFICATION_HANDOFF_FAILED}
+     */
+    @ExceptionHandler(NotificationHandoffException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNotificationHandoff(
+            NotificationHandoffException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.error(ex.getMessage(), ErrorCodes.NOTIFICATION_HANDOFF_FAILED));
+    }
 
     /**
      * Catch-all for anything unhandled above: the only path that logs a full stack trace and the only

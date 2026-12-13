@@ -43,6 +43,9 @@ public final class ErrorMessages {
     public static final String EMAIL_DELIVERY_FAILED =
             "We could not send the email just now, please try again in a moment";
 
+    public static final String NOTIFICATION_HANDOFF_FAILED =
+            "We could not send the notification just now, please try again in a moment";
+
     // Auth failures thrown from more than one service. They are centralized because the copies
     // must stay identical: each is the human half of an ErrorCodes value.
     public static final String INVALID_CREDENTIALS = "Invalid email or password";

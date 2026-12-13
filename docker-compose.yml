@@ -58,6 +58,27 @@ services:
       timeout: 5s
       retries: 5
 
+  # Broker between raising a notification and delivering it.
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    container_name: tasklean-mq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-dev}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-devpass}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      # The data directory, not the whole home: mounted at /var/lib/rabbitmq the volume takes
+      # .erlang.cookie with it, which the broker then cannot read back on a Windows host.
+      - rabbitmq_data:/var/lib/rabbitmq/mnesia
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   postgres_data:
   localstack_data:
+  rabbitmq_data:

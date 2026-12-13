@@ -101,7 +101,7 @@ class NotificationDispatcherTest {
     void dispatch_targetedEvent_recordsOnlyForTheTarget() {
         rosterIs(member(1L), member(2L), member(3L));
 
-        notificationDispatcher.dispatch(new NotificationMessage(
+        notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
 
         ArgumentCaptor<List<User>> recipients = ArgumentCaptor.captor();
@@ -114,7 +114,7 @@ class NotificationDispatcherTest {
     void dispatch_always_recordsBeforeAnyChannelIsConsulted() {
         rosterIs(member(1L), member(2L));
 
-        notificationDispatcher.dispatch(new NotificationMessage(
+        notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
 
         // In-app is not a channel: the record is written whatever the recipient has turned off,
@@ -126,7 +126,7 @@ class NotificationDispatcherTest {
     void dispatch_defaultSettings_handsOffPushAndNotEmail() {
         rosterIs(member(1L), member(2L));
 
-        notificationDispatcher.dispatch(new NotificationMessage(
+        notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
 
         verify(channelHandoff).handOff(eq(NotificationChannel.PUSH), any(), any());
@@ -142,7 +142,7 @@ class NotificationDispatcherTest {
                         .notifications(new NotificationOverrides(new ChannelOverride(null, false), null, null))
                         .build()));
 
-        notificationDispatcher.dispatch(new NotificationMessage(
+        notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
 
         verify(channelHandoff, never()).handOff(any(), any(), any());
@@ -158,7 +158,7 @@ class NotificationDispatcherTest {
                                 List.of(NotificationEvent.TASK_ASSIGNED.name())))
                         .build()));
 
-        notificationDispatcher.dispatch(new NotificationMessage(
+        notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
 
         // The silence is per membership, so the same event still reaches them in another group.
@@ -168,7 +168,7 @@ class NotificationDispatcherTest {
 
     @Test
     void dispatch_contextMissingADeclaredField_dropsTheMessage() {
-        notificationDispatcher.dispatch(new NotificationMessage(
+        notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED,
                 NotificationContext.builder().groupUid("grp-1").groupName("Apartment 4B").build()));
 
@@ -182,7 +182,7 @@ class NotificationDispatcherTest {
     void dispatch_unknownGroup_dropsTheMessage() {
         when(groupRepository.findByUid("grp-1")).thenReturn(Optional.empty());
 
-        notificationDispatcher.dispatch(new NotificationMessage(
+        notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
 
         verify(notificationRecorder, never()).record(anyList(), any(), any());
@@ -199,7 +199,7 @@ class NotificationDispatcherTest {
         when(groupMemberSettingsRepository.findByGroupMemberIdGroupMemberIn(anyList()))
                 .thenReturn(List.of());
 
-        notificationDispatcher.dispatch(new NotificationMessage(
+        notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
 
         // The lookup is unfiltered on purpose: an event about a group on its way out still has to
@@ -212,7 +212,7 @@ class NotificationDispatcherTest {
         rosterIs(member(1L));
 
         // Only the actor is in the group, and the actor never receives their own action.
-        notificationDispatcher.dispatch(new NotificationMessage(
+        notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-1", "gm-1")));
 
         verify(notificationRecorder, never()).record(anyList(), any(), any());
@@ -223,7 +223,7 @@ class NotificationDispatcherTest {
     void dispatch_severalRecipients_readsSettingsOnceForTheWholeFanOut() {
         rosterIs(member(1L), member(2L), member(3L), member(4L));
 
-        notificationDispatcher.dispatch(new NotificationMessage(
+        notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.MEMBER_JOINED,
                 NotificationContext.builder()
                         .groupUid("grp-1").groupName("Apartment 4B")

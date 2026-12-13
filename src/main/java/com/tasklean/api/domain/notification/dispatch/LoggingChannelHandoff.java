@@ -16,7 +16,7 @@ public class LoggingChannelHandoff implements ChannelHandoff {
     @Override
     public void handOff(NotificationChannel channel, GroupMember recipient,
                         NotificationMessage message) {
-        log.info("Notification due on {}: event={} member={}",
-                channel, message.event().name(), recipient.getUid());
+        log.info("Notification due on {}: id={} event={} member={}",
+                channel, message.id(), message.event().name(), recipient.getUid());
     }
 }

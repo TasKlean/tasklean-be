@@ -32,7 +32,7 @@ public class NotificationHandoff {
      * @param context the occurrence, snapshotted by the caller
      */
     public void raise(NotificationEvent event, NotificationContext context) {
-        NotificationMessage message = new NotificationMessage(event, context);
+        NotificationMessage message = NotificationMessage.of(event, context);
 
         if (event.isFailsRequest()) {
             notificationPublisher.publish(message);
@@ -58,7 +58,8 @@ public class NotificationHandoff {
         try {
             notificationPublisher.publish(message);
         } catch (Exception e) {
-            log.error("Notification hand-off failed: event={}", message.event().name(), e);
+            log.error("Notification hand-off failed: id={} event={}", message.id(),
+                    message.event().name(), e);
         }
     }
 }

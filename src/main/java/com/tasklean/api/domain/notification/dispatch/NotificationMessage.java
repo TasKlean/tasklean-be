@@ -3,13 +3,28 @@ package com.tasklean.api.domain.notification.dispatch;
 import com.tasklean.api.domain.notification.catalog.NotificationContext;
 import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 
+import java.util.UUID;
+
 /**
- * What a producer hands off: which event happened, and the occurrence behind it. Self-sufficient
- * on purpose - everything a consumer needs to resolve recipients and render copy is in the
- * context, so nothing here forecloses moving the consumer out of this process.
+ * One raised event on its way to delivery: what happened, the occurrence, and an id for that one
+ * occurrence.
  *
- * @param event   the catalog event that happened
- * @param context the occurrence, snapshotted by the producer
+ * <p>The id is what makes a redelivery recognisable. Two assignments of the same task to the same
+ * person are otherwise identical, so without it a repeat from the broker cannot be told apart from
+ * somebody really doing it twice. Nothing uses it to suppress a duplicate yet - that is accepted,
+ * and recorded against N38 - but it is carried from the start because it is part of the wire
+ * format, and it makes one notification traceable from raise to hand-off in the logs.
  */
-public record NotificationMessage(NotificationEvent event, NotificationContext context) {
+public record NotificationMessage(String id, NotificationEvent event, NotificationContext context) {
+
+    /**
+     * Stamps a newly raised event with its own id.
+     *
+     * @param event   the event that happened
+     * @param context the occurrence
+     * @return the message to publish
+     */
+    public static NotificationMessage of(NotificationEvent event, NotificationContext context) {
+        return new NotificationMessage(UUID.randomUUID().toString(), event, context);
+    }
 }
