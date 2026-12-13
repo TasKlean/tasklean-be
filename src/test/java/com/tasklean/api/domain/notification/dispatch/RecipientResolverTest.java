@@ -1,5 +1,7 @@
-package com.tasklean.api.domain.notification;
+package com.tasklean.api.domain.notification.dispatch;
 
+import com.tasklean.api.domain.notification.catalog.NotificationContext;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupRole;
 import org.junit.jupiter.api.Test;

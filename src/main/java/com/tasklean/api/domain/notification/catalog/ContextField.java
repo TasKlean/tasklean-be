@@ -1,4 +1,4 @@
-package com.tasklean.api.domain.notification;
+package com.tasklean.api.domain.notification.catalog;
 
 /**
  * A field of {@link NotificationContext}. An event declares which of these it fills, so what a

@@ -321,7 +321,7 @@ class TaskControllerSecurityTest {
     @Test
     void assignTask_itsAuthor_ok() throws Exception {
         taskAuthoredBy(CALLER_MEMBERSHIP_ID, GroupRole.GROUP_MEMBER);
-        when(taskService.assignTask(any(), any())).thenReturn(new TaskResponse());
+        when(taskService.assignTask(any(), any(), any())).thenReturn(new TaskResponse());
 
         mockMvc.perform(put("/api/tasks/{uid}/assignee", TASK_UID).with(as(UserRole.USER))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
@@ -331,7 +331,7 @@ class TaskControllerSecurityTest {
     @Test
     void assignTask_householdAdmin_ok() throws Exception {
         taskAuthoredBy(9L, GroupRole.GROUP_ADMIN);
-        when(taskService.assignTask(any(), any())).thenReturn(new TaskResponse());
+        when(taskService.assignTask(any(), any(), any())).thenReturn(new TaskResponse());
 
         mockMvc.perform(put("/api/tasks/{uid}/assignee", TASK_UID).with(as(UserRole.USER))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))

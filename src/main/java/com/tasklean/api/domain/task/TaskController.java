@@ -150,15 +150,18 @@ public class TaskController {
      * author or a group admin, not any member: deciding who does a chore is not the same as doing
      * it, and a PUT so that releasing it is the same call with nothing in it.
      *
-     * @param uid     the task's public UID
-     * @param request who to assign it to, or nothing to release it
+     * @param uid       the task's public UID
+     * @param request   who to assign it to, or nothing to release it
+     * @param principal the authenticated caller, named as the actor on the notification
      * @return {@code 200 OK} with the task and its new assignee
      */
     @PreAuthorize("@taskSecurity.canEdit(#uid)")
     @PutMapping("/{uid}/assignee")
     public ResponseEntity<ApiResponse<TaskResponse>> assignTask(
-            @PathVariable String uid, @Valid @RequestBody AssignTaskRequest request) {
-        return ResponseEntity.ok(ApiResponse.success(taskService.assignTask(uid, request)));
+            @PathVariable String uid, @Valid @RequestBody AssignTaskRequest request,
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.success(
+                taskService.assignTask(uid, request, principal.userId())));
     }
 
     /**

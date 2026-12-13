@@ -2,8 +2,8 @@ package com.tasklean.api.domain.notificationsettings;
 
 import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.exception.InvalidRequestException;
-import com.tasklean.api.domain.notification.NotificationEntityType;
-import com.tasklean.api.domain.notification.NotificationEvent;
+import com.tasklean.api.domain.notification.catalog.NotificationEntityType;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 import com.tasklean.api.domain.notificationsettings.dto.*;
 import com.tasklean.api.domain.usersettings.UserSettings;
 import com.tasklean.api.domain.usersettings.UserSettingsRepository;

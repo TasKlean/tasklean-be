@@ -1,4 +1,4 @@
-package com.tasklean.api.domain.notification;
+package com.tasklean.api.domain.notification.catalog;
 
 /**
  * A way of reaching somebody that they can switch off. In-app is deliberately absent: the record

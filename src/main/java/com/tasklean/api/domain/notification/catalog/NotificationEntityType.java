@@ -1,4 +1,4 @@
-package com.tasklean.api.domain.notification;
+package com.tasklean.api.domain.notification.catalog;
 
 /**
  * What an event is about. Groups the settings screen, so a user turns off a whole subject at once

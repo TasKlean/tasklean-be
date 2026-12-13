@@ -2831,18 +2831,50 @@
     },
     "/api/notifications" : {
       "get" : {
-        "description" : "Lists the caller's notifications, newest first.",
+        "description" : "Returns a page of the caller's notifications, newest first.",
         "operationId" : "getMyNotifications",
+        "parameters" : [ {
+          "description" : "Opaque, from the previous page's <code>nextCursor</code>. Absent for the first page.",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 128,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Only the unread ones, for a client that keeps the read ones out of its dropdown.",
+          "in" : "query",
+          "name" : "unreadOnly",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListNotificationResponse"
+                  "$ref" : "#/components/schemas/ApiResponseNotificationPage"
                 }
               }
             },
-            "description" : "<code>200 OK</code> with the caller's notifications"
+            "description" : "<code>200 OK</code> with the page"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
           },
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
@@ -2857,46 +2889,14 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Lists the caller's notifications, newest first.",
+        "summary" : "Returns a page of the caller's notifications, newest first.",
         "tags" : [ "Notifications" ]
       }
     },
-    "/api/notifications/unread" : {
-      "get" : {
-        "description" : "Lists the caller's unread notifications, newest first.",
-        "operationId" : "getMyUnreadNotifications",
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListNotificationResponse"
-                }
-              }
-            },
-            "description" : "<code>200 OK</code> with the caller's unread notifications"
-          },
-          "401" : {
-            "$ref" : "#/components/responses/Unauthorized"
-          },
-          "403" : {
-            "$ref" : "#/components/responses/Forbidden"
-          },
-          "429" : {
-            "$ref" : "#/components/responses/TooManyRequests"
-          },
-          "500" : {
-            "$ref" : "#/components/responses/InternalServerError"
-          }
-        },
-        "summary" : "Lists the caller's unread notifications, newest first.",
-        "tags" : [ "Notifications" ]
-      }
-    },
-    "/api/notifications/unread/count" : {
-      "get" : {
-        "description" : "Returns the caller's unread notification count.",
-        "operationId" : "getMyUnreadCount",
+    "/api/notifications/read-all" : {
+      "post" : {
+        "description" : "Marks every unread notification of the caller's as read.",
+        "operationId" : "markAllAsRead",
         "responses" : {
           "200" : {
             "content" : {
@@ -2906,7 +2906,7 @@
                 }
               }
             },
-            "description" : "<code>200 OK</code> with the unread count"
+            "description" : "<code>200 OK</code> with how many were marked"
           },
           "401" : {
             "$ref" : "#/components/responses/Unauthorized"
@@ -2921,7 +2921,39 @@
             "$ref" : "#/components/responses/InternalServerError"
           }
         },
-        "summary" : "Returns the caller's unread notification count.",
+        "summary" : "Marks every unread notification of the caller's as read.",
+        "tags" : [ "Notifications" ]
+      }
+    },
+    "/api/notifications/summary" : {
+      "get" : {
+        "description" : "Returns the caller's unread count and the moment of their newest notification. The call a\n client polls on a timer, so it reads two aggregates and no notifications.",
+        "operationId" : "getMySummary",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseNotificationSummaryResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the summary"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Returns the caller's unread count and the moment of their newest notification.",
         "tags" : [ "Notifications" ]
       }
     },
@@ -4516,27 +4548,6 @@
           }
         }
       },
-      "ApiResponseListNotificationResponse" : {
-        "type" : "object",
-        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
-        "properties" : {
-          "code" : {
-            "type" : "string"
-          },
-          "data" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/NotificationResponse"
-            }
-          },
-          "message" : {
-            "type" : "string"
-          },
-          "success" : {
-            "type" : "boolean"
-          }
-        }
-      },
       "ApiResponseListTagResponse" : {
         "type" : "object",
         "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
@@ -4655,6 +4666,24 @@
           }
         }
       },
+      "ApiResponseNotificationPage" : {
+        "type" : "object",
+        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/NotificationPage"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "ApiResponseNotificationResponse" : {
         "type" : "object",
         "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
@@ -4682,6 +4711,24 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/NotificationSettingsResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "ApiResponseNotificationSummaryResponse" : {
+        "type" : "object",
+        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/NotificationSummaryResponse"
           },
           "message" : {
             "type" : "string"
@@ -5771,40 +5818,124 @@
           }
         }
       },
+      "NotificationContext" : {
+        "type" : "object",
+        "description" : "What a notification carries about the occurrence that raised it: references for the client to\n link to, and a snapshot of the names to show.\n\n <p>Snapshotted rather than looked up, for two reasons. A consumer needs no database, so it can\n live outside this process; and a task that is later renamed or deleted cannot retroactively\n rewrite a notification somebody already received, so the stored record still agrees with the\n email that was sent at the time.\n\n <p>No rendered text. The client builds the sentence from these fields, which is what makes it\n translatable — recovering who did what to which task out of a finished sentence would mean\n re-parsing the structure that rendering threw away.",
+        "properties" : {
+          "actorMemberUid" : {
+            "type" : "string",
+            "description" : "the membership of whoever caused it; null for a sweep"
+          },
+          "actorName" : {
+            "type" : "string",
+            "description" : "that person's name as it read at the time"
+          },
+          "changedFields" : {
+            "type" : "array",
+            "description" : "which fields an update moved, by their request-DTO names",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "dueDate" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "the round's due instant"
+          },
+          "groupName" : {
+            "type" : "string",
+            "description" : "the group's name as it read at the time"
+          },
+          "groupUid" : {
+            "type" : "string",
+            "description" : "the group's public uid"
+          },
+          "recurrenceType" : {
+            "type" : "string",
+            "description" : "how the task repeats, for copy that names the period",
+            "enum" : [ "DAILY", "WEEKLY", "MONTHLY", "CUSTOM" ]
+          },
+          "stakeMemberUids" : {
+            "type" : "array",
+            "description" : "the memberships with a claim on the task",
+            "items" : {
+              "type" : "string"
+            },
+            "uniqueItems" : true
+          },
+          "targetMemberUid" : {
+            "type" : "string",
+            "description" : "the membership the event happened to"
+          },
+          "targetName" : {
+            "type" : "string",
+            "description" : "that person's name as it read at the time"
+          },
+          "taskName" : {
+            "type" : "string",
+            "description" : "the task's name as it read at the time"
+          },
+          "taskUid" : {
+            "type" : "string",
+            "description" : "the task's public uid"
+          }
+        }
+      },
+      "NotificationPage" : {
+        "type" : "object",
+        "description" : "One page of the caller's notifications. Cursor-paged: a notification list only ever grows at the\n end a page count would start from, and the dropdown reads the newest few.",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "description" : "The notifications, newest first.",
+            "items" : {
+              "$ref" : "#/components/schemas/NotificationResponse"
+            }
+          },
+          "nextCursor" : {
+            "type" : "string",
+            "description" : "Pass as <code>cursor</code> to get the next page. <code>null</code> means this page is the last."
+          },
+          "unread" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "How many unread notifications the caller has, pages included."
+          }
+        }
+      },
       "NotificationResponse" : {
         "type" : "object",
+        "description" : "One notification as the client reads it: which event it was, the occurrence behind it, and\n whether it has been read.\n\n <p>No rendered title or message. The client builds the sentence from the context, which is what\n makes it translatable. It also names nobody: every notification endpoint is self-scoped, so the\n recipient could only ever be the caller.",
         "properties" : {
-          "createdByUid" : {
-            "type" : "string"
+          "context" : {
+            "$ref" : "#/components/schemas/NotificationContext",
+            "description" : "the occurrence, as it read when the notification was raised"
           },
           "dateCreated" : {
             "type" : "string",
-            "format" : "date-time"
+            "format" : "date-time",
+            "description" : "when it was raised"
           },
-          "groupUid" : {
-            "type" : "string"
+          "event" : {
+            "type" : "string",
+            "description" : "the catalog event's name, which the client maps to its own copy"
           },
           "isRead" : {
-            "type" : "boolean"
-          },
-          "message" : {
-            "type" : "string"
+            "type" : "boolean",
+            "description" : "whether it has been read"
           },
           "readAt" : {
             "type" : "string",
-            "format" : "date-time"
+            "format" : "date-time",
+            "description" : "when it was read, or null"
           },
-          "taskUid" : {
-            "type" : "string"
-          },
-          "title" : {
-            "type" : "string"
-          },
-          "type" : {
-            "type" : "string"
+          "settingsUrl" : {
+            "type" : "string",
+            "description" : "where the recipient goes to stop receiving this kind of notification"
           },
           "uid" : {
-            "type" : "string"
+            "type" : "string",
+            "description" : "how the client addresses this notification"
           }
         }
       },
@@ -5885,6 +6016,26 @@
             "type" : "string",
             "format" : "time-local",
             "description" : "when to stop delivering, or null if there are no quiet hours"
+          }
+        }
+      },
+      "NotificationSummaryResponse" : {
+        "type" : "object",
+        "description" : "The badge, in one call. Sized to be polled: a count and a timestamp, so a client can tell\n \"nothing new\" from \"refetch the list\" without reading a single notification.",
+        "properties" : {
+          "newestAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "when the caller's newest notification was raised, or null if they have none"
+          },
+          "settingsUrl" : {
+            "type" : "string",
+            "description" : "where the caller goes to change what they receive"
+          },
+          "unread" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "how many unread notifications the caller has"
           }
         }
       },

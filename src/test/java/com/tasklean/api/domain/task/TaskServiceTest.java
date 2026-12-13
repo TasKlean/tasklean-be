@@ -9,6 +9,9 @@ import com.tasklean.api.domain.auditlog.AuditChanges;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditFieldChange;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.notification.catalog.NotificationContext;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.category.Category;
 import com.tasklean.api.domain.category.CategoryRepository;
 import com.tasklean.api.domain.group.Group;
@@ -92,6 +95,8 @@ class TaskServiceTest {
 
     @Mock
     private PhotoUrls photoUrls;
+    @Mock
+    private NotificationHandoff notificationHandoff;
     @Spy
     private Clock clock = Clock.systemUTC();
     @InjectMocks
@@ -151,6 +156,12 @@ class TaskServiceTest {
         r.setName("Clean");
         r.setPriority(TaskPriority.LOW);
         return r;
+    }
+
+    // The caller as a member of the task's household, for a path that names them as the actor.
+    private void callerIsAMember(Task task) {
+        when(groupMemberRepository.findByUserIdUserAndGroupIdGroup(CALLER_USER_ID,
+                task.getGroup().getIdGroup())).thenReturn(Optional.of(member(AUTHOR_ID)));
     }
 
     private void callerIsAMember() {
@@ -1045,11 +1056,13 @@ class TaskServiceTest {
 
     @Test
     void assignTask_aMemberOfTheHousehold_getsTheChore() {
-        when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task()));
+        Task task = task();
+        when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task));
         when(groupMemberRepository.findByUid("gm-5")).thenReturn(Optional.of(member(AUTHOR_ID)));
+        callerIsAMember(task);
         savesWhatItIsGiven();
 
-        taskService.assignTask("tsk-1", assignTo("gm-5"));
+        taskService.assignTask("tsk-1", assignTo("gm-5"), CALLER_USER_ID);
 
         assertThat(savedTask().getAssignedTo().getIdGroupMember()).isEqualTo(AUTHOR_ID);
         verify(auditLogService).recordEvent(eq(AuditEntityType.TASK), any(), eq(AuditAction.TASK_ASSIGNED),
@@ -1061,12 +1074,63 @@ class TaskServiceTest {
         Task task = task();
         task.setAssignedTo(member(AUTHOR_ID));
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task));
+        callerIsAMember(task);
         savesWhatItIsGiven();
 
-        taskService.assignTask("tsk-1", assignTo(null));
+        taskService.assignTask("tsk-1", assignTo(null), CALLER_USER_ID);
 
         // The only way to put a chore down without giving it to somebody else.
         assertThat(savedTask().getAssignedTo()).isNull();
+    }
+
+    @Test
+    void assignTask_memberNamed_tellsThePersonItWasGivenTo() {
+        Task task = task();
+        when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task));
+        when(groupMemberRepository.findByUid("gm-5")).thenReturn(Optional.of(member(5L)));
+        callerIsAMember(task);
+        savesWhatItIsGiven();
+
+        taskService.assignTask("tsk-1", assignTo("gm-5"), CALLER_USER_ID);
+
+        ArgumentCaptor<NotificationContext> context =
+                ArgumentCaptor.forClass(NotificationContext.class);
+        verify(notificationHandoff).raise(eq(NotificationEvent.TASK_ASSIGNED), context.capture());
+        assertThat(context.getValue().targetMemberUid()).isEqualTo("gm-5");
+    }
+
+    @Test
+    void assignTask_memberNamed_snapshotsWhatTheNotificationIsAbout() {
+        Task task = task();
+        when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task));
+        when(groupMemberRepository.findByUid("gm-5")).thenReturn(Optional.of(member(5L)));
+        callerIsAMember(task);
+        savesWhatItIsGiven();
+
+        taskService.assignTask("tsk-1", assignTo("gm-5"), CALLER_USER_ID);
+
+        // The names travel with the event, so renaming the task later cannot rewrite what
+        // somebody already received.
+        ArgumentCaptor<NotificationContext> context =
+                ArgumentCaptor.forClass(NotificationContext.class);
+        verify(notificationHandoff).raise(any(), context.capture());
+        assertThat(context.getValue().taskName()).isEqualTo("Clean");
+        assertThat(context.getValue().groupUid()).isEqualTo("grp-1");
+        assertThat(context.getValue().actorMemberUid()).isEqualTo("gm-" + AUTHOR_ID);
+    }
+
+    @Test
+    void assignTask_noMemberNamed_tellsNobody() {
+        Task task = task();
+        task.setAssignedTo(member(AUTHOR_ID));
+        when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task));
+        callerIsAMember(task);
+        savesWhatItIsGiven();
+
+        taskService.assignTask("tsk-1", assignTo(null), CALLER_USER_ID);
+
+        // Releasing a task names nobody, so there is nobody it happened to.
+        verify(notificationHandoff, never()).raise(any(), any());
     }
 
     @Test
@@ -1076,16 +1140,17 @@ class TaskServiceTest {
                 member(77L, Group.builder().idGroup(999L).build())));
 
         // A reference into another household is as absent as one that never existed.
-        assertThatThrownBy(() -> taskService.assignTask("tsk-1", assignTo("gm-outside")))
+        assertThatThrownBy(() -> taskService.assignTask("tsk-1", assignTo("gm-outside"), CALLER_USER_ID))
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(taskRepository, never()).save(any());
+        verify(notificationHandoff, never()).raise(any(), any());
     }
 
     @Test
     void assignTask_deletedTask_isNotFound() {
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> taskService.assignTask("tsk-1", assignTo("gm-5")))
+        assertThatThrownBy(() -> taskService.assignTask("tsk-1", assignTo("gm-5"), CALLER_USER_ID))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
     @Test

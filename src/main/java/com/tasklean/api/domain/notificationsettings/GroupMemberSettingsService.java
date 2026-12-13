@@ -6,8 +6,8 @@ import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
-import com.tasklean.api.domain.notification.NotificationChannel;
-import com.tasklean.api.domain.notification.NotificationEvent;
+import com.tasklean.api.domain.notification.catalog.NotificationChannel;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 import com.tasklean.api.domain.notificationsettings.dto.EventSetting;
 import com.tasklean.api.domain.notificationsettings.dto.GroupMemberSettingsRequest;
 import com.tasklean.api.domain.notificationsettings.dto.GroupMemberSettingsResponse;
@@ -20,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Arrays;
 import java.util.LinkedHashSet;
+import java.util.stream.Collectors;
 import java.util.List;
 import java.util.Set;
 
@@ -104,7 +105,7 @@ public class GroupMemberSettingsService {
         settingsRepository.save(settings);
 
         return response(member, wanted.stream().map(NotificationEvent::name)
-                .collect(java.util.stream.Collectors.toSet()));
+                .collect(Collectors.toSet()));
     }
 
     // Validated before the transaction opens: nothing here needs stored state, and a refused

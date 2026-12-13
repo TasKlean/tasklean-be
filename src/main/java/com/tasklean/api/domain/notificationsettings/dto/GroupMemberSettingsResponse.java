@@ -1,6 +1,6 @@
 package com.tasklean.api.domain.notificationsettings.dto;
 
-import com.tasklean.api.domain.notification.NotificationEvent;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 
 import java.util.List;
 

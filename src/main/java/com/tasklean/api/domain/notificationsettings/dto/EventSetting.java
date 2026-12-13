@@ -1,7 +1,7 @@
 package com.tasklean.api.domain.notificationsettings.dto;
 
-import com.tasklean.api.domain.notification.NotificationEntityType;
-import com.tasklean.api.domain.notification.NotificationEvent;
+import com.tasklean.api.domain.notification.catalog.NotificationEntityType;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 
 /**
  * What one event actually resolves to, after the overrides and the catalog defaults. Unlike the

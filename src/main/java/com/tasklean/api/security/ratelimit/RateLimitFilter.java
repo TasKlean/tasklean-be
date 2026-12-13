@@ -106,6 +106,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 // Redeeming an invite code is guessable, so it adds a tighter quota on top.
                 return List.of(perUser, perIp, new LimitCheck("join", "join:" + userId, properties.getJoin()));
             }
+            if (path.equals("/api/notifications/summary")) {
+                // Polled rather than clicked, so it gets a quota of its own instead of spending
+                // the api tier a whole screen's worth of reads also needs.
+                return List.of(perUser, perIp, new LimitCheck("notificationSummary",
+                        "notificationSummary:" + userId, properties.getNotificationSummary()));
+            }
 
             return List.of(perUser, perIp);
         }

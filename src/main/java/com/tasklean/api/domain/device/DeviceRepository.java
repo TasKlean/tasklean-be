@@ -18,5 +18,24 @@ public interface DeviceRepository extends JpaRepository<Device, Long> {
 
     boolean existsByDeviceToken(String deviceToken);
 
+    /**
+     * A device by the id its client sends, ignoring is_active: the pair is unique, so a removed
+     * device has to reuse its row on the next sign-in rather than get a second one.
+     *
+     * @param userId         the owner
+     * @param clientDeviceId the client-supplied identifier
+     * @return the device, active or not
+     */
     Optional<Device> findByUserIdUserAndClientDeviceId(Long userId, String clientDeviceId);
+
+    /**
+     * The same lookup, but only while the device is still the caller's. Activity must never be
+     * written back to a device its owner removed, however long its access token stays valid.
+     *
+     * @param userId         the owner
+     * @param clientDeviceId the client-supplied identifier
+     * @return the device, or empty if it was removed
+     */
+    Optional<Device> findByUserIdUserAndClientDeviceIdAndIsActiveTrue(Long userId,
+                                                                      String clientDeviceId);
 }

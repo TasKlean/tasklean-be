@@ -7,6 +7,9 @@ import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditChanges;
+import com.tasklean.api.domain.notification.catalog.NotificationContext;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.upload.PhotoUrls;
@@ -74,6 +77,7 @@ public class TaskService {
     private final UploadService uploadService;
     private final PhotoUrls photoUrls;
     private final Clock clock;
+    private final NotificationHandoff notificationHandoff;
 
     /**
      * Returns one page of a household's task board, narrowed and ordered by the request.
@@ -343,17 +347,19 @@ public class TaskService {
      * named. Gated on the right to change the task rather than on membership: deciding who does a
      * chore is not the same as doing it.
      *
-     * @param uid     the task's public UID
-     * @param request who to assign it to, or nothing to release it
+     * @param uid          the task's public UID
+     * @param request      who to assign it to, or nothing to release it
+     * @param callerUserId the caller, named as the actor on the notification
      * @return the task, with its new assignee
      * @throws ResourceNotFoundException if no active task has that UID, or the member named is not
      *                                   an active member of its household
      */
     @Transactional
-    public TaskResponse assignTask(String uid, AssignTaskRequest request) {
+    public TaskResponse assignTask(String uid, AssignTaskRequest request, Long callerUserId) {
         Task task = taskRepository.findByUidAndIsActiveTrue(uid)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TASK_NOT_FOUND));
         GroupMember assignee = assigneeIn(task.getGroup(), request.getMemberUid());
+        GroupMember caller = callersMembership(task, callerUserId);
 
         AuditChanges changes = AuditChanges.create()
                 .track(ASSIGNED_TO_UID, idOf(task.getAssignedTo()), idOf(assignee));
@@ -364,7 +370,36 @@ public class TaskService {
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.TASK_ASSIGNED,
                 auditMessage(saved.getName(), assignee != null ? "assigned" : "released"),
                 saved.getGroup(), changes);
+
+        // Only an assignment is news. Releasing a task names nobody, so there is nobody it
+        // happened to and nothing to tell them.
+        if (assignee != null) {
+            notificationHandoff.raise(
+                    NotificationEvent.TASK_ASSIGNED,
+                    taskContext(saved, caller)
+                            .targetMemberUid(assignee.getUid())
+                            .targetName(nameOf(assignee))
+                            .build()
+            );
+        }
         return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock), photoUrlFor(saved));
+    }
+
+    // The occurrence as every task notification needs it: the group and task it is about, and who
+    // caused it. Snapshotted, so a later rename cannot rewrite what somebody already received.
+    private NotificationContext.NotificationContextBuilder taskContext(Task task,
+                                                                       GroupMember actor) {
+        return NotificationContext.builder()
+                .groupUid(task.getGroup().getUid())
+                .groupName(task.getGroup().getName())
+                .actorMemberUid(actor.getUid())
+                .actorName(nameOf(actor))
+                .taskUid(task.getUid())
+                .taskName(task.getName());
+    }
+
+    private String nameOf(GroupMember member) {
+        return member.getUser().getName();
     }
 
     /**

@@ -62,6 +62,14 @@ public class RateLimitProperties {
      */
     private Tier upload = new Tier(20, Duration.ofHours(1));
 
+    /**
+     * The notification badge - keyed by user id, on top of the api tiers. A client polls this one
+     * on a timer rather than when somebody clicks, so it is sized to a cadence: enough for a poll
+     * every few seconds with headroom, and far short of what would make it a cheap way to hammer
+     * the api tier for everybody sharing an address.
+     */
+    private Tier notificationSummary = new Tier(30, Duration.ofMinutes(1));
+
     @Getter
     @Setter
     @NoArgsConstructor

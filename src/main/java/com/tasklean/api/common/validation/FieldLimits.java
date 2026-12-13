@@ -114,6 +114,9 @@ public final class FieldLimits {
     /** How many tasks a board page holds when the caller names no size. */
     public static final int TASK_PAGE_SIZE = 20;
 
+    /** How many notifications a page holds when the caller names no size - a dropdown's worth. */
+    public static final int NOTIFICATION_PAGE_SIZE = 20;
+
     /**
      * What somebody wrote about one instance of a chore - "the hoover bag needs changing".
      * A TEXT column, so this bound is a judgement rather than the column's: a note is a remark

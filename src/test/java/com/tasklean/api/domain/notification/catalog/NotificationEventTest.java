@@ -1,4 +1,4 @@
-package com.tasklean.api.domain.notification;
+package com.tasklean.api.domain.notification.catalog;
 
 import org.junit.jupiter.api.Test;
 

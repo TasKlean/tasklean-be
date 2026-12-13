@@ -4,7 +4,7 @@ import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
-import com.tasklean.api.domain.notification.NotificationEvent;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 import com.tasklean.api.domain.notificationsettings.dto.GroupMemberSettingsRequest;
 import com.tasklean.api.domain.notificationsettings.dto.GroupMemberSettingsResponse;
 import com.tasklean.api.domain.user.User;

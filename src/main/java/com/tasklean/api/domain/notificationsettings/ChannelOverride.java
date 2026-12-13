@@ -3,7 +3,7 @@ package com.tasklean.api.domain.notificationsettings;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.tasklean.api.domain.notification.NotificationChannel;
+import com.tasklean.api.domain.notification.catalog.NotificationChannel;
 
 /**
  * One deliberate choice per channel. A null flag is not "off" but "nothing said here", so the

@@ -2,7 +2,6 @@ package com.tasklean.api.common.jpa;
 
 import com.tasklean.api.domain.category.CategoryRepository;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
-import com.tasklean.api.domain.notification.NotificationRepository;
 import com.tasklean.api.domain.tag.TagRepository;
 import com.tasklean.api.domain.task.TaskRepository;
 import com.tasklean.api.domain.taskcompletion.TaskCompletionRepository;
@@ -72,19 +71,6 @@ class LazyFetchContractTest {
                 .contains("group");
         assertThat(pathsOf(TagRepository.class, "searchAll", Long.class, String.class))
                 .contains("group");
-    }
-
-    @Test
-    void notificationFinders_fetchTheActorTheTaskAndTheGroup() throws Exception {
-        // NotificationResponse names all three by uid, which a proxy cannot serve, and none of
-        // the three endpoints is transactional - a missing path is a 500 on reading the list.
-        assertFetches(NotificationRepository.class, "findByUserIdUserOrderByDateCreatedDesc",
-                new Class<?>[]{Long.class}, "createdBy", "task", "group");
-        assertFetches(NotificationRepository.class,
-                "findByUserIdUserAndIsReadFalseOrderByDateCreatedDesc",
-                new Class<?>[]{Long.class}, "createdBy", "task", "group");
-        assertFetches(NotificationRepository.class, "findByUidAndUserIdUser",
-                new Class<?>[]{String.class, Long.class}, "createdBy", "task", "group");
     }
 
     @Test

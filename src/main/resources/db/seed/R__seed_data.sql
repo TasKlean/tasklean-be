@@ -251,54 +251,106 @@ AND NOT EXISTS (SELECT 1 FROM task_completion tc WHERE tc.task_id = t.id_task AN
 
 -- ============================================================================
 -- NOTIFICATIONS (mix of read and unread)
+-- Since V43 a notification carries no prose and no foreign keys to what it is about: just the
+-- event's name and the occurrence as a jsonb snapshot, which is what the client renders from.
 -- The uid is generated per row for the same reason audit_log's is: notification.uid is NOT NULL
 -- with no default (V41 backfilled rather than defaulted), so leaving it out fails on a fresh
--- database.
+-- database. The "already seeded" guard reads the context rather than a title.
 -- ============================================================================
-INSERT INTO notification (uid, type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
-SELECT gen_random_uuid()::text, 'TASK_ASSIGNED', 'New task assigned', 'You have been assigned "Clean kitchen counters"',
+INSERT INTO notification (uid, event, context, is_read, read_at, user_id)
+SELECT gen_random_uuid()::text, 'TASK_ASSIGNED',
+       jsonb_build_object(
+           'groupUid', g.uid, 'groupName', g.name,
+           'actorMemberUid', actor.uid, 'actorName', 'Alice',
+           'taskUid', t.uid, 'taskName', t.name,
+           'targetMemberUid', target.uid, 'targetName', 'Bob'),
        FALSE, NULL,
-       (SELECT id_user FROM "user" WHERE email = 'bob@example.com'),
-       (SELECT id_user FROM "user" WHERE email = 'alice@example.com'),
-       (SELECT id_task FROM task WHERE name = 'Clean kitchen counters'),
-       (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')
-WHERE NOT EXISTS (SELECT 1 FROM notification WHERE title = 'New task assigned' AND user_id = (SELECT id_user FROM "user" WHERE email = 'bob@example.com') AND task_id = (SELECT id_task FROM task WHERE name = 'Clean kitchen counters'));
+       target.user_id
+FROM "group" g
+JOIN task t ON t.group_id = g.id_group AND t.name = 'Clean kitchen counters'
+JOIN group_member actor ON actor.group_id = g.id_group
+    AND actor.user_id = (SELECT id_user FROM "user" WHERE email = 'alice@example.com')
+JOIN group_member target ON target.group_id = g.id_group
+    AND target.user_id = (SELECT id_user FROM "user" WHERE email = 'bob@example.com')
+WHERE g.invite_code = 'APT4B001'
+AND NOT EXISTS (SELECT 1 FROM notification n WHERE n.user_id = target.user_id
+    AND n.event = 'TASK_ASSIGNED' AND n.context ->> 'taskUid' = t.uid);
 
-INSERT INTO notification (uid, type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
-SELECT gen_random_uuid()::text, 'TASK_ASSIGNED', 'New task assigned', 'You have been assigned "Deep clean bathroom"',
+INSERT INTO notification (uid, event, context, is_read, read_at, user_id)
+SELECT gen_random_uuid()::text, 'TASK_ASSIGNED',
+       jsonb_build_object(
+           'groupUid', g.uid, 'groupName', g.name,
+           'actorMemberUid', actor.uid, 'actorName', 'Alice',
+           'taskUid', t.uid, 'taskName', t.name,
+           'targetMemberUid', target.uid, 'targetName', 'Charlie'),
        TRUE, NOW() - INTERVAL '1 day',
-       (SELECT id_user FROM "user" WHERE email = 'charlie@example.com'),
-       (SELECT id_user FROM "user" WHERE email = 'alice@example.com'),
-       (SELECT id_task FROM task WHERE name = 'Deep clean bathroom'),
-       (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')
-WHERE NOT EXISTS (SELECT 1 FROM notification WHERE title = 'New task assigned' AND user_id = (SELECT id_user FROM "user" WHERE email = 'charlie@example.com') AND task_id = (SELECT id_task FROM task WHERE name = 'Deep clean bathroom'));
+       target.user_id
+FROM "group" g
+JOIN task t ON t.group_id = g.id_group AND t.name = 'Deep clean bathroom'
+JOIN group_member actor ON actor.group_id = g.id_group
+    AND actor.user_id = (SELECT id_user FROM "user" WHERE email = 'alice@example.com')
+JOIN group_member target ON target.group_id = g.id_group
+    AND target.user_id = (SELECT id_user FROM "user" WHERE email = 'charlie@example.com')
+WHERE g.invite_code = 'APT4B001'
+AND NOT EXISTS (SELECT 1 FROM notification n WHERE n.user_id = target.user_id
+    AND n.event = 'TASK_ASSIGNED' AND n.context ->> 'taskUid' = t.uid);
 
-INSERT INTO notification (uid, type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
-SELECT gen_random_uuid()::text, 'ROUND_COMPLETED', 'Task completed', 'Bob completed "Fix leaky faucet"',
+-- A round, so one seeded notification carries a due date and a stake set.
+INSERT INTO notification (uid, event, context, is_read, read_at, user_id)
+SELECT gen_random_uuid()::text, 'ROUND_COMPLETED',
+       jsonb_build_object(
+           'groupUid', g.uid, 'groupName', g.name,
+           'actorMemberUid', actor.uid, 'actorName', 'Bob',
+           'taskUid', t.uid, 'taskName', t.name,
+           'dueDate', to_char(NOW() - INTERVAL '2 days', 'YYYY-MM-DD"T"HH24:MI:SS'),
+           'stakeMemberUids', jsonb_build_array(recipient.uid)),
        TRUE, NOW() - INTERVAL '2 days',
-       (SELECT id_user FROM "user" WHERE email = 'alice@example.com'),
-       (SELECT id_user FROM "user" WHERE email = 'bob@example.com'),
-       (SELECT id_task FROM task WHERE name = 'Fix leaky faucet'),
-       (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')
-WHERE NOT EXISTS (SELECT 1 FROM notification WHERE title = 'Task completed' AND user_id = (SELECT id_user FROM "user" WHERE email = 'alice@example.com') AND task_id = (SELECT id_task FROM task WHERE name = 'Fix leaky faucet'));
+       recipient.user_id
+FROM "group" g
+JOIN task t ON t.group_id = g.id_group AND t.name = 'Fix leaky faucet'
+JOIN group_member actor ON actor.group_id = g.id_group
+    AND actor.user_id = (SELECT id_user FROM "user" WHERE email = 'bob@example.com')
+JOIN group_member recipient ON recipient.group_id = g.id_group
+    AND recipient.user_id = (SELECT id_user FROM "user" WHERE email = 'alice@example.com')
+WHERE g.invite_code = 'APT4B001'
+AND NOT EXISTS (SELECT 1 FROM notification n WHERE n.user_id = recipient.user_id
+    AND n.event = 'ROUND_COMPLETED' AND n.context ->> 'taskUid' = t.uid);
 
-INSERT INTO notification (uid, type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
-SELECT gen_random_uuid()::text, 'TASK_DUE_SOON', 'Task reminder', 'Don''t forget to "Mow the lawn" this weekend',
+-- A sweep, so one seeded notification names no actor.
+INSERT INTO notification (uid, event, context, is_read, read_at, user_id)
+SELECT gen_random_uuid()::text, 'TASK_DUE_SOON',
+       jsonb_build_object(
+           'groupUid', g.uid, 'groupName', g.name,
+           'taskUid', t.uid, 'taskName', t.name,
+           'targetMemberUid', target.uid, 'targetName', 'Charlie',
+           'dueDate', to_char(NOW() + INTERVAL '2 days', 'YYYY-MM-DD"T"HH24:MI:SS')),
        FALSE, NULL,
-       (SELECT id_user FROM "user" WHERE email = 'charlie@example.com'),
-       NULL,
-       (SELECT id_task FROM task WHERE name = 'Mow the lawn'),
-       (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')
-WHERE NOT EXISTS (SELECT 1 FROM notification WHERE title = 'Task reminder' AND user_id = (SELECT id_user FROM "user" WHERE email = 'charlie@example.com') AND task_id = (SELECT id_task FROM task WHERE name = 'Mow the lawn'));
+       target.user_id
+FROM "group" g
+JOIN task t ON t.group_id = g.id_group AND t.name = 'Mow the lawn'
+JOIN group_member target ON target.group_id = g.id_group
+    AND target.user_id = (SELECT id_user FROM "user" WHERE email = 'charlie@example.com')
+WHERE g.invite_code = 'FAMLY002'
+AND NOT EXISTS (SELECT 1 FROM notification n WHERE n.user_id = target.user_id
+    AND n.event = 'TASK_DUE_SOON' AND n.context ->> 'taskUid' = t.uid);
 
-INSERT INTO notification (uid, type, title, message, is_read, read_at, user_id, created_by, task_id, group_id)
-SELECT gen_random_uuid()::text, 'MEMBER_JOINED', 'New member', 'Alice joined "Family Home"',
+-- A group event, so one seeded notification is about no task at all.
+INSERT INTO notification (uid, event, context, is_read, read_at, user_id)
+SELECT gen_random_uuid()::text, 'MEMBER_JOINED',
+       jsonb_build_object(
+           'groupUid', g.uid, 'groupName', g.name,
+           'actorMemberUid', actor.uid, 'actorName', 'Alice',
+           'targetMemberUid', actor.uid, 'targetName', 'Alice'),
        TRUE, NOW() - INTERVAL '5 days',
-       (SELECT id_user FROM "user" WHERE email = 'charlie@example.com'),
-       (SELECT id_user FROM "user" WHERE email = 'alice@example.com'),
-       NULL,
-       (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')
-WHERE NOT EXISTS (SELECT 1 FROM notification WHERE title = 'New member' AND user_id = (SELECT id_user FROM "user" WHERE email = 'charlie@example.com') AND group_id = (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002'));
+       recipient.user_id
+FROM "group" g
+JOIN group_member actor ON actor.group_id = g.id_group
+    AND actor.user_id = (SELECT id_user FROM "user" WHERE email = 'alice@example.com')
+JOIN group_member recipient ON recipient.group_id = g.id_group
+    AND recipient.user_id = (SELECT id_user FROM "user" WHERE email = 'charlie@example.com')
+WHERE g.invite_code = 'FAMLY002'
+AND NOT EXISTS (SELECT 1 FROM notification n WHERE n.user_id = recipient.user_id
+    AND n.event = 'MEMBER_JOINED' AND n.context ->> 'groupUid' = g.uid);
 
 -- ============================================================================
 -- AUDIT LOG (sample entries)

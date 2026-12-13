@@ -1,4 +1,4 @@
-package com.tasklean.api.domain.notification;
+package com.tasklean.api.domain.notification.catalog;
 
 /**
  * Whether an event is configurable. {@code USER} events obey the settings matrix; {@code ACCOUNT}

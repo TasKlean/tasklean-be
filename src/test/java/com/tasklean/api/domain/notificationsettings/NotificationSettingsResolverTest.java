@@ -1,8 +1,8 @@
 package com.tasklean.api.domain.notificationsettings;
 
-import com.tasklean.api.domain.notification.NotificationChannel;
-import com.tasklean.api.domain.notification.NotificationEntityType;
-import com.tasklean.api.domain.notification.NotificationEvent;
+import com.tasklean.api.domain.notification.catalog.NotificationChannel;
+import com.tasklean.api.domain.notification.catalog.NotificationEntityType;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;

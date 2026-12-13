@@ -1,7 +1,6 @@
 package com.tasklean.api.domain.notificationsettings.dto;
 
-import com.tasklean.api.domain.notification.NotificationEntityType;
-import com.tasklean.api.domain.notificationsettings.ChannelOverride;
+import com.tasklean.api.domain.notification.catalog.NotificationEntityType;
 import jakarta.validation.constraints.NotNull;
 
 /**

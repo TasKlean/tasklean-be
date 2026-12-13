@@ -230,6 +230,37 @@ class RateLimitFilterTest {
         assertThat(response.getStatus()).isEqualTo(200);
     }
 
+    // --- the notification badge (polled rather than clicked) ---
+
+    @Test
+    void notificationSummary_overItsOwnTier_returns429() throws Exception {
+        authenticate(1L);
+        props.setApiPerUser(tier(100));
+        props.setApiPerIp(tier(100));
+        props.setNotificationSummary(tier(1));
+
+        run("/api/notifications/summary");
+        MockHttpServletResponse response = run("/api/notifications/summary");
+
+        // The api tiers still had room - the poll has a quota of its own so a client on a timer
+        // cannot spend what a whole screen's worth of reads also needs.
+        assertThat(response.getStatus()).isEqualTo(429);
+        verify(chain, times(1)).doFilter(any(), any());
+    }
+
+    @Test
+    void notificationSummaryLimit_doesNotApplyToTheList() throws Exception {
+        authenticate(1L);
+        props.setApiPerUser(tier(100));
+        props.setApiPerIp(tier(100));
+        props.setNotificationSummary(tier(1));
+
+        run("/api/notifications/summary");                        // exhausts the poll tier
+        MockHttpServletResponse response = run("/api/notifications");
+
+        assertThat(response.getStatus()).isEqualTo(200);
+    }
+
     // --- shouldNotFilter ---
 
     @Test

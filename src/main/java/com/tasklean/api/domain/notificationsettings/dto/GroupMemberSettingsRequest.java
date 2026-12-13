@@ -1,7 +1,7 @@
 package com.tasklean.api.domain.notificationsettings.dto;
 
 import com.tasklean.api.common.validation.FieldLimits;
-import com.tasklean.api.domain.notification.NotificationEvent;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;

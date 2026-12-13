@@ -1,17 +1,17 @@
-package com.tasklean.api.domain.notification;
+package com.tasklean.api.domain.notification.catalog;
 
 import lombok.Getter;
 
 import java.util.Set;
 
-import static com.tasklean.api.domain.notification.ContextField.ACTOR;
-import static com.tasklean.api.domain.notification.ContextField.CHANGED_FIELDS;
-import static com.tasklean.api.domain.notification.ContextField.DUE_DATE;
-import static com.tasklean.api.domain.notification.ContextField.GROUP;
-import static com.tasklean.api.domain.notification.ContextField.RECURRENCE;
-import static com.tasklean.api.domain.notification.ContextField.STAKE;
-import static com.tasklean.api.domain.notification.ContextField.TARGET;
-import static com.tasklean.api.domain.notification.ContextField.TASK;
+import static com.tasklean.api.domain.notification.catalog.ContextField.ACTOR;
+import static com.tasklean.api.domain.notification.catalog.ContextField.CHANGED_FIELDS;
+import static com.tasklean.api.domain.notification.catalog.ContextField.DUE_DATE;
+import static com.tasklean.api.domain.notification.catalog.ContextField.GROUP;
+import static com.tasklean.api.domain.notification.catalog.ContextField.RECURRENCE;
+import static com.tasklean.api.domain.notification.catalog.ContextField.STAKE;
+import static com.tasklean.api.domain.notification.catalog.ContextField.TARGET;
+import static com.tasklean.api.domain.notification.catalog.ContextField.TASK;
 
 /**
  * Every notification the app raises, and everything that is true of it: what it is about, whether
@@ -275,10 +275,8 @@ public enum NotificationEvent {
     /** How the audience is derived. Several rules are applied as a union. */
     private final Set<RecipientRule> recipients;
 
-    // The channels on for somebody who has never opened settings, and always eligible ones.
-    // Push is on for every group event: it cannot fire until the browser permission is granted,
-    // so accepting that prompt is the opt-in and every notification links to the settings screen.
-    // Email stays off - a message per event is a different proposition, and cadence covers it.
+    // Push is on for every group event, the browser prompt being the real opt-in; email is off,
+    // a message per event being a different proposition that cadence covers instead.
     private final Set<NotificationChannel> defaultChannels;
 
     /** The context fields a producer must fill when raising this event. */

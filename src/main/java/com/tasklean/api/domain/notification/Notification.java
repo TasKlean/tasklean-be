@@ -1,14 +1,20 @@
 package com.tasklean.api.domain.notification;
 
+import com.tasklean.api.domain.notification.catalog.NotificationContext;
 import com.tasklean.api.domain.user.User;
-import com.tasklean.api.domain.task.Task;
-import com.tasklean.api.domain.group.Group;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
+/**
+ * One in-app notification: that an event reached somebody, and what the occurrence was. The record
+ * every notification leaves behind, written whatever the channels say, so a tapped push always
+ * opens onto something.
+ */
 @Entity
 @Table(name = "notification")
 @Getter
@@ -27,14 +33,16 @@ public class Notification {
     @Column(name = "uid", unique = true, nullable = false, length = 500)
     private String uid;
 
-    @Column(name = "type", nullable = false, length = 50)
-    private String type;
+    // A plain string, not an enum: the catalog is meant to grow and shrink, and a retired event
+    // must still read rather than make somebody's whole list unreadable.
+    @Column(name = "event", nullable = false, length = 50)
+    private String event;
 
-    @Column(name = "title", nullable = false)
-    private String title;
-
-    @Column(name = "message", nullable = false, columnDefinition = "TEXT")
-    private String message;
+    // The occurrence as it read at the time, so a renamed or deleted task cannot rewrite what
+    // somebody already received. No prose - the client renders the sentence.
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "context", nullable = false, columnDefinition = "jsonb")
+    private NotificationContext context;
 
     @Builder.Default
     @Column(name = "is_read", nullable = false)
@@ -50,16 +58,4 @@ public class Notification {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "created_by")
-    private User createdBy;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "task_id")
-    private Task task;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "group_id")
-    private Group group;
 }

@@ -1,4 +1,4 @@
-package com.tasklean.api.domain.notification;
+package com.tasklean.api.domain.notification.catalog;
 
 /**
  * How an event's audience is derived. There is no default: an unassigned task coming due concerns

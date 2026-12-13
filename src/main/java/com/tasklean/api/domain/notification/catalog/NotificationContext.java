@@ -1,9 +1,14 @@
-package com.tasklean.api.domain.notification;
+package com.tasklean.api.domain.notification.catalog;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.tasklean.api.domain.task.RecurrenceType;
 import lombok.Builder;
 
 import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
@@ -33,6 +38,8 @@ import java.util.Set;
  * @param stakeMemberUids the memberships with a claim on the task
  * @param changedFields   which fields an update moved, by their request-DTO names
  */
+@JsonIgnoreProperties(ignoreUnknown = true)
+@JsonInclude(JsonInclude.Include.NON_NULL)
 @Builder
 public record NotificationContext(
         String groupUid,
@@ -42,9 +49,47 @@ public record NotificationContext(
         String taskUid,
         String taskName,
         LocalDateTime dueDate,
+        // Read as null rather than thrown on, for the same reason the event is a string: a stored
+        // document must outlive a value its enum no longer declares.
+        @JsonFormat(with = JsonFormat.Feature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
         RecurrenceType recurrenceType,
         String targetMemberUid,
         String targetName,
         Set<String> stakeMemberUids,
         List<String> changedFields) {
+
+    /**
+     * Which context fields this occurrence actually filled.
+     *
+     * @return the fields present, for checking against what the event declares
+     */
+    @JsonIgnore
+    public Set<ContextField> filledFields() {
+        Set<ContextField> filled = EnumSet.noneOf(ContextField.class);
+        if (groupUid != null) {
+            filled.add(ContextField.GROUP);
+        }
+        if (actorMemberUid != null) {
+            filled.add(ContextField.ACTOR);
+        }
+        if (taskUid != null) {
+            filled.add(ContextField.TASK);
+        }
+        if (dueDate != null) {
+            filled.add(ContextField.DUE_DATE);
+        }
+        if (recurrenceType != null) {
+            filled.add(ContextField.RECURRENCE);
+        }
+        if (targetMemberUid != null) {
+            filled.add(ContextField.TARGET);
+        }
+        if (stakeMemberUids != null && !stakeMemberUids.isEmpty()) {
+            filled.add(ContextField.STAKE);
+        }
+        if (changedFields != null && !changedFields.isEmpty()) {
+            filled.add(ContextField.CHANGED_FIELDS);
+        }
+        return filled;
+    }
 }
