@@ -44,7 +44,7 @@ public class AmqpNotificationPublisher implements NotificationPublisher {
     }
 
     @Override
-    public void publish(NotificationMessage message) {
+    public void publish(RaisedNotification message) {
         if (!message.event().isFailsRequest()) {
             send(message, null);
             return;
@@ -56,7 +56,7 @@ public class AmqpNotificationPublisher implements NotificationPublisher {
         awaitConfirm(message, correlation);
     }
 
-    private void send(NotificationMessage message, CorrelationData correlation) {
+    private void send(RaisedNotification message, CorrelationData correlation) {
         rabbitTemplate.convertAndSend(NotificationQueues.EXCHANGE, NotificationQueues.EVENTS,
                 message,
                 outbound -> {
@@ -69,7 +69,7 @@ public class AmqpNotificationPublisher implements NotificationPublisher {
                 correlation);
     }
 
-    private void awaitConfirm(NotificationMessage message, CorrelationData correlation) {
+    private void awaitConfirm(RaisedNotification message, CorrelationData correlation) {
         try {
             CorrelationData.Confirm confirm = correlation.getFuture()
                     .get(confirmTimeout.toMillis(), TimeUnit.MILLISECONDS);
@@ -99,7 +99,7 @@ public class AmqpNotificationPublisher implements NotificationPublisher {
      * @param cause   the underlying failure, or null
      * @return the exception to throw
      */
-    private NotificationHandoffException refused(NotificationMessage message, String reason,
+    private NotificationHandoffException refused(RaisedNotification message, String reason,
                                                  Exception cause) {
         // The reason names the broker and its queues, so it goes to the log. The caller gets one
         // fixed message, since a code must never carry two and none of this is theirs to act on.

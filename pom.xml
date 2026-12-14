@@ -229,6 +229,14 @@
 			<artifactId>spring-boot-starter-webmvc-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!-- Validates a real notification message against the schema the notification service is
+		     generated from, so the two cannot drift. Jackson 3, like the converter it must agree with. -->
+		<dependency>
+			<groupId>com.networknt</groupId>
+			<artifactId>json-schema-validator</artifactId>
+			<version>3.0.9</version>
+			<scope>test</scope>
+		</dependency>
 		<!-- Already transitive; declared because surefire names its jar for the -javaagent. -->
 		<dependency>
 			<groupId>org.mockito</groupId>

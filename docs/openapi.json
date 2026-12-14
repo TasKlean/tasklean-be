@@ -5837,6 +5837,10 @@
               "type" : "string"
             }
           },
+          "deviceName" : {
+            "type" : "string",
+            "description" : "the device an account notice is about, as the sign-in reported it"
+          },
           "dueDate" : {
             "type" : "string",
             "format" : "date-time",
@@ -5849,6 +5853,10 @@
           "groupUid" : {
             "type" : "string",
             "description" : "the group's public uid"
+          },
+          "ipAddress" : {
+            "type" : "string",
+            "description" : "the address that device signed in from; null when it could not be read"
           },
           "recurrenceType" : {
             "type" : "string",

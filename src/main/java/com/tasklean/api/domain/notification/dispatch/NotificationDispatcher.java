@@ -10,7 +10,9 @@ import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
 import com.tasklean.api.domain.notificationsettings.GroupMemberSettingsRepository;
 import com.tasklean.api.domain.notificationsettings.NotificationSettingsResolver;
-import com.tasklean.api.domain.notificationsettings.NotificationOverrides;
+import com.tasklean.api.domain.user.User;
+import com.tasklean.api.domain.user.UserRepository;
+import com.tasklean.api.domain.usersettings.AppLocale;
 import com.tasklean.api.domain.usersettings.UserSettings;
 import com.tasklean.api.domain.usersettings.UserSettingsRepository;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -37,6 +40,7 @@ public class NotificationDispatcher {
 
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
+    private final UserRepository userRepository;
     private final UserSettingsRepository userSettingsRepository;
     private final GroupMemberSettingsRepository groupMemberSettingsRepository;
     private final RecipientResolver recipientResolver;
@@ -48,13 +52,29 @@ public class NotificationDispatcher {
      * Dispatches one raised event. Must run inside a transaction: it writes the in-app records and
      * reads associations off the roster it loaded.
      *
-     * @param message the event and its occurrence
+     * @param message the event and its occurrence, in either of its two shapes
      */
-    public void dispatch(NotificationMessage message) {
+    public void dispatch(RaisedNotification message) {
+        if (!declaredContextIsPresent(message.event(), message.context())) {
+            return;
+        }
+        // Exhaustive over the sealed type, so a third shape cannot be added without being handled.
+        switch (message) {
+            case NotificationMessage group -> dispatchGroupEvent(group);
+            case AccountNotificationMessage account -> dispatchAccountNotice(account);
+        }
+    }
+
+    private void dispatchGroupEvent(NotificationMessage message) {
         NotificationEvent event = message.event();
         NotificationContext context = message.context();
 
-        if (!declaredContextIsPresent(event, context)) {
+        // The two shapes are not interchangeable: an account notice raised as a group event would
+        // look for a group that does not exist, and a group event raised as an account notice would
+        // reach one person instead of a household.
+        if (!event.isConfigurable()) {
+            log.error("Notification dropped, an account notice was raised as a group event: "
+                    + "event={}", event.name());
             return;
         }
 
@@ -80,19 +100,47 @@ public class NotificationDispatcher {
         notificationRecorder.record(
                 recipients.stream().map(GroupMember::getUser).toList(), event, context);
 
-        Map<Long, NotificationOverrides> accountChoices = accountChoicesOf(recipients);
+        Map<Long, UserSettings> accountSettings = accountSettingsOf(recipients);
         Map<Long, Set<String>> groupSilences = groupSilencesOf(recipients);
 
         for (GroupMember recipient : recipients) {
+            UserSettings settings = accountSettings.get(recipient.getUser().getIdUser());
+            ChannelMessage resolved = ChannelMessage.of(message, resolve(recipient, settings));
             for (NotificationChannel channel : NotificationChannel.values()) {
                 boolean enabled = settingsResolver.isEnabled(event, channel,
-                        accountChoices.get(recipient.getUser().getIdUser()),
+                        settings == null ? null : settings.getNotifications(),
                         groupSilences.get(recipient.getIdGroupMember()));
                 if (enabled) {
-                    channelHandoff.handOff(channel, recipient, message);
+                    channelHandoff.handOff(channel, resolved);
                 }
             }
         }
+    }
+
+    private void dispatchAccountNotice(AccountNotificationMessage message) {
+        NotificationEvent event = message.event();
+
+        if (event.isConfigurable()) {
+            log.error("Notification dropped, a group event was raised as an account notice: "
+                    + "event={}", event.name());
+            return;
+        }
+
+        // Unfiltered, like the group lookup: "your account was deactivated" is a notice about the
+        // account no longer being active, so the row it is about is never the active one.
+        Optional<User> subject = userRepository.findByUid(message.userUid());
+        if (subject.isEmpty()) {
+            log.warn("Account notice dropped, user not found: event={}", event.name());
+            return;
+        }
+
+        // Written for an account notice too: somebody who deleted the email still finds it here.
+        notificationRecorder.record(List.of(subject.get()), event, message.context());
+
+        NotificationRecipient resolved = new NotificationRecipient(
+                subject.get().getUid(), null, subject.get().getEmail(), localeOf(subject.get()));
+        // No settings are consulted: an account notice is not configurable, by N20.
+        channelHandoff.handOff(AccountEmailMessage.of(message, resolved));
     }
 
     // A producer that left out a field its event declares would reach nobody, or reach the wrong
@@ -109,15 +157,27 @@ public class NotificationDispatcher {
         return false;
     }
 
-    // One query for the whole fan-out rather than one per recipient, however many there are.
-    private Map<Long, NotificationOverrides> accountChoicesOf(List<GroupMember> recipients) {
+    private NotificationRecipient resolve(GroupMember recipient, UserSettings settings) {
+        User user = recipient.getUser();
+        return new NotificationRecipient(user.getUid(), recipient.getUid(), user.getEmail(),
+                settings == null ? UserSettings.DEFAULT_LOCALE : settings.getLocale());
+    }
+
+    private AppLocale localeOf(User user) {
+        return userSettingsRepository.findByUserIdUser(user.getIdUser())
+                .map(UserSettings::getLocale)
+                .orElse(UserSettings.DEFAULT_LOCALE);
+    }
+
+    // One query for the whole fan-out rather than one per recipient, however many there are. The
+    // row carries both the notification choices and the language, so it is read once for both.
+    private Map<Long, UserSettings> accountSettingsOf(List<GroupMember> recipients) {
         List<Long> userIds = recipients.stream()
                 .map(member -> member.getUser().getIdUser())
                 .toList();
         return userSettingsRepository.findByUserIdUserIn(userIds).stream()
-                .filter(settings -> settings.getNotifications() != null)
                 .collect(Collectors.toMap(
-                        settings -> settings.getUser().getIdUser(), UserSettings::getNotifications));
+                        settings -> settings.getUser().getIdUser(), Function.identity()));
     }
 
     private Map<Long, Set<String>> groupSilencesOf(List<GroupMember> recipients) {

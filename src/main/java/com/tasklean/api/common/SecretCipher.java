@@ -1,8 +1,5 @@
 package com.tasklean.api.common;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
-
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
@@ -13,11 +10,14 @@ import java.security.SecureRandom;
 import java.util.Base64;
 
 /**
- * Encrypts secrets that have to be recoverable rather than merely comparable — today the TOTP
- * secret, which must be decrypted to verify a code, so {@link SecureTokens} hashing cannot be
- * used. AES-256-GCM, so stored values are both confidential and tamper-evident.
+ * Encrypts secrets that have to be recoverable rather than merely comparable — the TOTP secret,
+ * which must be decrypted to verify a code, and a credential on its way to a notification
+ * consumer. {@link SecureTokens} hashing cannot serve either. AES-256-GCM, so a protected value is
+ * both confidential and tamper-evident.
+ *
+ * <p>One instance per key rather than one shared instance, declared in {@code EncryptionConfig}:
+ * a holder of the notification key must not thereby be able to read a stored 2FA secret.
  */
-@Component
 public class SecretCipher {
 
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
@@ -30,20 +30,21 @@ public class SecretCipher {
     private final SecretKey key;
 
     /**
-     * @param encodedKey Base64-encoded 32-byte key from {@code TWO_FACTOR_ENC_KEY}
+     * @param encodedKey Base64-encoded 32-byte key
+     * @param keyName    the environment variable it came from, so a bad one names itself
      * @throws IllegalStateException if the key is missing, not Base64, or not 32 bytes — a
      *                               misconfigured key must fail at startup, not at first use
      */
-    public SecretCipher(@Value("${twofactor.encryption-key}") String encodedKey) {
+    public SecretCipher(String encodedKey, String keyName) {
         byte[] keyBytes;
         try {
             keyBytes = Base64.getDecoder().decode(encodedKey);
         } catch (IllegalArgumentException e) {
-            throw new IllegalStateException("TWO_FACTOR_ENC_KEY is not valid Base64");
+            throw new IllegalStateException(keyName + " is not valid Base64");
         }
         if (keyBytes.length != KEY_LENGTH_BYTES) {
-            throw new IllegalStateException(
-                    "TWO_FACTOR_ENC_KEY must decode to " + KEY_LENGTH_BYTES + " bytes (AES-256), got " + keyBytes.length);
+            throw new IllegalStateException(keyName + " must decode to " + KEY_LENGTH_BYTES
+                    + " bytes (AES-256), got " + keyBytes.length);
         }
         this.key = new SecretKeySpec(keyBytes, "AES");
     }

@@ -9,6 +9,7 @@ import com.tasklean.api.auth.twofactor.provider.TwoFactorVerification;
 import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.ErrorMessages;
 import com.tasklean.api.common.SecretCipher;
+import com.tasklean.api.config.EncryptionConfig;
 import com.tasklean.api.common.SecureTokens;
 import com.tasklean.api.common.email.EmailService;
 import com.tasklean.api.common.email.EmailTemplates;
@@ -21,6 +22,7 @@ import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -55,6 +57,7 @@ public class TwoFactorService {
     private final TwoFactorRecoveryCodeRepository recoveryCodeRepository;
     private final UserRepository userRepository;
     private final TwoFactorProvider twoFactorProvider;
+    @Qualifier(EncryptionConfig.TWO_FACTOR_CIPHER)
     private final SecretCipher secretCipher;
     private final PasswordEncoder passwordEncoder;
     private final SessionRotator sessionRotator;

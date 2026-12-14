@@ -30,6 +30,13 @@ class LazyFetchContractTest {
     }
 
     @Test
+    void rosterFinder_fetchesTheUserBehindEveryMember() throws Exception {
+        // The notification fan-out reads each recipient's uid and email off the account.
+        assertThat(pathsOf(GroupMemberRepository.class, "findByGroupIdGroupAndIsActiveTrue", Long.class))
+                .contains("user");
+    }
+
+    @Test
     void memberListFinder_fetchesTheUserBehindEveryAttribution() throws Exception {
         assertThat(pathsOf(GroupMemberRepository.class, "findByGroupUidAndIsActiveTrue", String.class))
                 .contains("user", "addedBy.user", "removedBy.user");

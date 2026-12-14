@@ -6,6 +6,7 @@ import java.util.Set;
 
 import static com.tasklean.api.domain.notification.catalog.ContextField.ACTOR;
 import static com.tasklean.api.domain.notification.catalog.ContextField.CHANGED_FIELDS;
+import static com.tasklean.api.domain.notification.catalog.ContextField.DEVICE;
 import static com.tasklean.api.domain.notification.catalog.ContextField.DUE_DATE;
 import static com.tasklean.api.domain.notification.catalog.ContextField.GROUP;
 import static com.tasklean.api.domain.notification.catalog.ContextField.RECURRENCE;
@@ -234,8 +235,12 @@ public enum NotificationEvent {
 
     /** The code a registration is waiting for. */
     VERIFICATION_CODE_SENT(true),
-    /** The same code, asked for again — a resend has no silent branch, so it may fail loudly. */
-    VERIFICATION_CODE_RESENT(true),
+    /**
+     * The same code, asked for again. Advisory, unlike the first one: the resend endpoint is a
+     * silent no-op for an unknown or already-verified address, so failing loudly for the addresses
+     * that do exist is the difference a caller needs to tell them apart.
+     */
+    VERIFICATION_CODE_RESENT(false),
     /** The account is ready to use. */
     WELCOME(false),
     /** Registration was attempted on an address that already has an account. */
@@ -263,7 +268,7 @@ public enum NotificationEvent {
     /** A recovery code was spent to sign in. */
     RECOVERY_CODE_USED(false),
     /** A sign-in from a device the account had not used before. */
-    NEW_DEVICE_SIGN_IN(false);
+    NEW_DEVICE_SIGN_IN(false, Set.of(DEVICE));
 
 
     /** What the event is about, and the subject it is grouped under on the settings screen. */
@@ -308,14 +313,18 @@ public enum NotificationEvent {
         this.failsRequest = false;
     }
 
-    // An ACCOUNT event varies only in whether a failed publish fails the request, so everything
-    // else is fixed here rather than repeated forty times.
     NotificationEvent(boolean failsRequest) {
+        this(failsRequest, Set.of());
+    }
+
+    // An ACCOUNT event is fixed in everything but its deliverability and the one notice that is
+    // about a device, so the rest is set here rather than repeated sixteen times.
+    NotificationEvent(boolean failsRequest, Set<ContextField> context) {
         this.entity = NotificationEntityType.ACCOUNT;
         this.notificationClass = NotificationClass.ACCOUNT;
         this.recipients = Set.of(RecipientRule.SELF);
         this.defaultChannels = Set.of(NotificationChannel.EMAIL);
-        this.context = Set.of();
+        this.context = context;
         this.includeActor = true;
         this.failsRequest = failsRequest;
     }

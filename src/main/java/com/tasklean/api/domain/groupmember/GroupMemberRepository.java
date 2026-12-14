@@ -13,6 +13,15 @@ import java.util.Optional;
 @Repository
 public interface GroupMemberRepository extends JpaRepository<GroupMember, Long> {
 
+    /**
+     * A group's active members with the account behind each one, for the notification fan-out.
+     * Fetched because the dispatcher reads each recipient's uid and email, which are non-id fields
+     * a proxy cannot serve — unfetched, one dispatch is a query per member of the household.
+     *
+     * @param groupId the group's internal id
+     * @return the group's active memberships
+     */
+    @EntityGraph(attributePaths = "user")
     List<GroupMember> findByGroupIdGroupAndIsActiveTrue(Long groupId);
 
     /**

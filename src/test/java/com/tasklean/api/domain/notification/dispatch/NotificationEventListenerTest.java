@@ -42,6 +42,19 @@ class NotificationEventListenerTest {
                 .isInstanceOf(IllegalStateException.class);
     }
 
+    @Test
+    void onAccountNotification_noticeReceived_handsItToTheDispatcher() {
+        AccountNotificationMessage notice = AccountNotificationMessage.of(
+                NotificationEvent.PASSWORD_CHANGED, "usr-1",
+                NotificationContext.builder().build(), null);
+
+        // Its own handler, because the container picks one per payload shape: a shape it does not
+        // recognise has to fail rather than be acknowledged by a handler that takes anything.
+        notificationEventListener.onAccountNotification(notice);
+
+        verify(notificationDispatcher).dispatch(notice);
+    }
+
     private NotificationMessage message() {
         return NotificationMessage.of(NotificationEvent.TASK_ASSIGNED,
                 NotificationContext.builder()

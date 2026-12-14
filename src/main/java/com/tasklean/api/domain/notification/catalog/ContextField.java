@@ -28,5 +28,8 @@ public enum ContextField {
     STAKE,
 
     /** Which fields an update moved, by name. */
-    CHANGED_FIELDS
+    CHANGED_FIELDS,
+
+    /** The device a sign-in came from, for an {@code ACCOUNT} notice about one. */
+    DEVICE
 }

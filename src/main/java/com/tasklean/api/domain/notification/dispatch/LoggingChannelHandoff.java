@@ -1,7 +1,6 @@
 package com.tasklean.api.domain.notification.dispatch;
 
 import com.tasklean.api.domain.notification.catalog.NotificationChannel;
-import com.tasklean.api.domain.groupmember.GroupMember;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -14,9 +13,15 @@ import org.springframework.stereotype.Component;
 public class LoggingChannelHandoff implements ChannelHandoff {
 
     @Override
-    public void handOff(NotificationChannel channel, GroupMember recipient,
-                        NotificationMessage message) {
+    public void handOff(NotificationChannel channel, ChannelMessage message) {
         log.info("Notification due on {}: id={} event={} member={}",
-                channel, message.id(), message.event().name(), recipient.getUid());
+                channel, message.id(), message.event().name(), message.recipient().memberUid());
+    }
+
+    @Override
+    public void handOff(AccountEmailMessage message) {
+        // The secret itself is never logged, and is ciphertext in any case.
+        log.info("Account notice due on EMAIL: id={} event={} user={}",
+                message.id(), message.event().name(), message.recipient().userUid());
     }
 }

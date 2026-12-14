@@ -20,7 +20,9 @@ class SecretCipherTest {
 
     private static final String SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
-    private final SecretCipher cipher = new SecretCipher(KEY);
+    private static final String KEY_NAME = "TEST_ENC_KEY";
+
+    private final SecretCipher cipher = new SecretCipher(KEY, KEY_NAME);
 
     @Test
     void encryptThenDecrypt_returnsTheOriginalSecret() {
@@ -50,7 +52,7 @@ class SecretCipherTest {
 
     @Test
     void decrypt_valueEncryptedUnderAnotherKey_throws() {
-        String foreign = new SecretCipher(OTHER_KEY).encrypt(SECRET);
+        String foreign = new SecretCipher(OTHER_KEY, KEY_NAME).encrypt(SECRET);
 
         assertThatThrownBy(() -> cipher.decrypt(foreign))
                 .isInstanceOf(IllegalStateException.class);
@@ -77,15 +79,18 @@ class SecretCipherTest {
     void construct_keyOfTheWrongLength_throws() {
         String shortKey = Base64.getEncoder().encodeToString("too-short".getBytes());
 
-        assertThatThrownBy(() -> new SecretCipher(shortKey))
+        assertThatThrownBy(() -> new SecretCipher(shortKey, KEY_NAME))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("32 bytes");
+                .hasMessageContaining("32 bytes")
+                // Names the variable it came from, there being more than one key now.
+                .hasMessageContaining(KEY_NAME);
     }
 
     @Test
     void construct_keyThatIsNotBase64_throws() {
-        assertThatThrownBy(() -> new SecretCipher("nope!!!"))
+        assertThatThrownBy(() -> new SecretCipher("nope!!!", KEY_NAME))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Base64");
+                .hasMessageContaining("Base64")
+                .hasMessageContaining(KEY_NAME);
     }
 }

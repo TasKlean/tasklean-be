@@ -34,7 +34,7 @@ public class InProcessNotificationPublisher implements NotificationPublisher {
     }
 
     @Override
-    public void publish(NotificationMessage message) {
+    public void publish(RaisedNotification message) {
         transactionTemplate.executeWithoutResult(status -> notificationDispatcher.dispatch(message));
     }
 }

@@ -10,7 +10,7 @@ public interface NotificationPublisher {
     /**
      * Hands a raised event off for delivery.
      *
-     * @param message the event and its occurrence
+     * @param message the event and its occurrence, in either of its two shapes
      */
-    void publish(NotificationMessage message);
+    void publish(RaisedNotification message);
 }

@@ -37,6 +37,8 @@ import java.util.Set;
  * @param targetName      that person's name as it read at the time
  * @param stakeMemberUids the memberships with a claim on the task
  * @param changedFields   which fields an update moved, by their request-DTO names
+ * @param deviceName      the device an account notice is about, as the sign-in reported it
+ * @param ipAddress       the address that device signed in from; null when it could not be read
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -56,7 +58,11 @@ public record NotificationContext(
         String targetMemberUid,
         String targetName,
         Set<String> stakeMemberUids,
-        List<String> changedFields) {
+        List<String> changedFields,
+        // Kept rather than held back, and consistent with the audit trail, which keeps an address
+        // and shows it only to the subject - a notification being self-scoped, so is this.
+        String deviceName,
+        String ipAddress) {
 
     /**
      * Which context fields this occurrence actually filled.
@@ -89,6 +95,9 @@ public record NotificationContext(
         }
         if (changedFields != null && !changedFields.isEmpty()) {
             filled.add(ContextField.CHANGED_FIELDS);
+        }
+        if (deviceName != null) {
+            filled.add(ContextField.DEVICE);
         }
         return filled;
     }
