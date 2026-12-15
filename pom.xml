@@ -31,7 +31,7 @@
 		<!-- The runtime library and its annotation processor must be the same version, or the
 		     retained Javadoc is not found and descriptions silently disappear from the spec. -->
 		<therapi.version>0.16.0</therapi.version>
-		<awssdk.version>2.60.2</awssdk.version>
+		<awssdk.version>2.60.4</awssdk.version>
 		<!-- Ahead of the Boot parent, which still pins the versions these fixed. Each is a published
 		     fix for what the parent chose, so drop the override once a parent release carries it:
 		     hibernate 7.4.17 fixed a SQL injection (CVE-2026-133442), pgjdbc 42.7.15 the quoting and
@@ -150,7 +150,7 @@
 		<dependency>
 			<groupId>com.google.api-client</groupId>
 			<artifactId>google-api-client</artifactId>
-			<version>2.9.3</version>
+			<version>2.9.4</version>
 		</dependency>
 		<!-- InetAddresses.isInetAddress: parses an IP literal only, so a crafted value never reaches a resolver. -->
 		<dependency>
