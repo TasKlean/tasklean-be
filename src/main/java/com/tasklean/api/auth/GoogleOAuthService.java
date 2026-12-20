@@ -9,12 +9,12 @@ import com.tasklean.api.auth.refresh.RefreshTokenService;
 import com.tasklean.api.auth.twofactor.TwoFactorChallengeService;
 import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.ErrorMessages;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.common.exception.AuthFailureException;
 import com.tasklean.api.common.validation.FieldLimits;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -47,8 +47,7 @@ public class GoogleOAuthService {
     private final RefreshTokenService refreshTokenService;
     private final AuditLogService auditLogService;
     private final TwoFactorChallengeService twoFactorChallengeService;
-    private final EmailService emailService;
-    private final EmailTemplates emailTemplates;
+    private final NotificationHandoff notificationHandoff;
 
     /**
      * Authenticates a user from a Google ID token, provisioning or linking an account as needed,
@@ -182,7 +181,7 @@ public class GoogleOAuthService {
 
         // The welcome belongs to registration, so it is sent here and in verifyEmail only; before
         // issueTokens so it lands ahead of the new-sign-in alert the refresh token triggers.
-        emailService.send(user.getEmail(), emailTemplates.welcome());
+        notificationHandoff.raiseAccountNotification(NotificationEvent.WELCOME, user.getUid());
 
         return issueTokens(user, AuditAction.REGISTER, "Account created via Google");
     }

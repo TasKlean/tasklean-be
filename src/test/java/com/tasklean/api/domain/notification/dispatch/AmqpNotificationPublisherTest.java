@@ -15,6 +15,7 @@ import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessagePostProcessor;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.core.ReturnedMessage;
+import org.springframework.amqp.AmqpConnectException;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
@@ -25,8 +26,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -103,6 +106,21 @@ class AmqpNotificationPublisherTest {
         assertThatThrownBy(() -> publisher.publish(message(NotificationEvent.VERIFICATION_CODE_SENT)))
                 .isInstanceOf(NotificationHandoffException.class)
                 .hasMessage(ErrorMessages.NOTIFICATION_HANDOFF_FAILED);
+    }
+
+    @Test
+    void publish_essentialEventWithAnUnreachableBroker_failsTheRequest() {
+        // The likeliest failure there is, and the one that used to escape unwrapped: the send
+        // itself throws before any confirm can arrive, so the caller got a 500 rather than the
+        // 503 that tells them to retry.
+        doThrow(new AmqpConnectException(new java.net.ConnectException("refused")))
+                .when(rabbitTemplate).convertAndSend(anyString(), anyString(), any(Object.class),
+                        any(MessagePostProcessor.class), any(CorrelationData.class));
+
+        assertThatThrownBy(() -> publisher.publish(message(NotificationEvent.VERIFICATION_CODE_SENT)))
+                .isInstanceOf(NotificationHandoffException.class)
+                .hasMessage(ErrorMessages.NOTIFICATION_HANDOFF_FAILED)
+                .hasCauseInstanceOf(AmqpConnectException.class);
     }
 
     @Test

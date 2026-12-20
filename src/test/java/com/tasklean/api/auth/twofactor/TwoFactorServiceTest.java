@@ -7,15 +7,15 @@ import com.tasklean.api.auth.twofactor.provider.FactorEnrollment;
 import com.tasklean.api.auth.twofactor.provider.TwoFactorProvider;
 import com.tasklean.api.auth.twofactor.provider.TwoFactorProviderType;
 import com.tasklean.api.auth.twofactor.provider.TwoFactorVerification;
+import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.SecretCipher;
 import com.tasklean.api.common.SecureTokens;
-import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.exception.AuthFailureException;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.common.exception.BusinessRuleException;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -59,9 +59,7 @@ class TwoFactorServiceTest {
     @Mock
     private SessionRotator sessionRotator;
     @Mock
-    private EmailService emailService;
-    @Spy
-    private EmailTemplates emailTemplates = new EmailTemplates("http://localhost:3000");
+    private NotificationHandoff notificationHandoff;
     @Mock
     private AuditLogService auditLogService;
     @Spy
@@ -266,7 +264,7 @@ class TwoFactorServiceTest {
         assertThat(response.recoveryCodes()).hasSize(10).doesNotHaveDuplicates();
         assertThat(response.token()).isEqualTo("access");
         assertThat(response.refreshToken()).isEqualTo("refresh");
-        verify(emailService).send("bob@example.com", emailTemplates.twoFactorEnabled());
+        verify(notificationHandoff).raiseAccountNotification(NotificationEvent.TWO_FACTOR_ENABLED, "usr-1");
         verify(auditLogService).recordAccountEvent(eq(USER_ID), eq(AuditAction.TWO_FACTOR_ENABLED), anyString());
     }
 
@@ -308,7 +306,7 @@ class TwoFactorServiceTest {
         verify(userTwoFactorRepository, never()).save(any());
         verify(recoveryCodeRepository, never()).save(any());
         verify(sessionRotator, never()).rotateCurrentSession(any());
-        verify(emailService, never()).send(anyString(), any());
+        verify(notificationHandoff, never()).raiseAccountNotification(any(), any());
     }
 
     @Test
@@ -354,7 +352,7 @@ class TwoFactorServiceTest {
         assertThat(response.getToken()).isEqualTo("access");
         verify(recoveryCodeRepository).deleteByUserIdUser(USER_ID);
         verify(userTwoFactorRepository).delete(enabled);
-        verify(emailService).send("bob@example.com", emailTemplates.twoFactorDisabled());
+        verify(notificationHandoff).raiseAccountNotification(NotificationEvent.TWO_FACTOR_DISABLED, "usr-1");
         verify(auditLogService).recordAccountEvent(eq(USER_ID), eq(AuditAction.TWO_FACTOR_DISABLED), anyString());
     }
 
@@ -450,7 +448,7 @@ class TwoFactorServiceTest {
         verify(recoveryCodeRepository, times(10)).save(any(TwoFactorRecoveryCode.class));
         // Replacing codes doesn't change how the account signs in, so sessions stay.
         verify(sessionRotator, never()).rotateCurrentSession(any());
-        verify(emailService).send("bob@example.com", emailTemplates.recoveryCodesRegenerated());
+        verify(notificationHandoff).raiseAccountNotification(NotificationEvent.RECOVERY_CODES_REGENERATED, "usr-1");
         verify(auditLogService).recordAccountEvent(eq(USER_ID), eq(AuditAction.RECOVERY_CODES_REGENERATED), anyString());
     }
 

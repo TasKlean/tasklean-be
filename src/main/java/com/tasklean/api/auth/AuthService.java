@@ -9,13 +9,12 @@ import com.tasklean.api.auth.twofactor.TwoFactorChallengeService;
 import com.tasklean.api.auth.verification.VerificationService;
 import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.ErrorMessages;
-import com.tasklean.api.common.email.Delivery;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.common.exception.AuthFailureException;
 import com.tasklean.api.common.exception.EmailNotVerifiedException;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -44,8 +43,7 @@ public class AuthService {
     private final VerificationService verificationService;
     private final RefreshTokenService refreshTokenService;
     private final AuditLogService auditLogService;
-    private final EmailService emailService;
-    private final EmailTemplates emailTemplates;
+    private final NotificationHandoff notificationHandoff;
     private final TwoFactorChallengeService twoFactorChallengeService;
 
     /**
@@ -62,7 +60,8 @@ public class AuthService {
         User existing = userRepository.findByEmail(request.getEmail()).orElse(null);
         if (existing != null) {
             // Don't reveal existence to the caller; tell the real owner by email.
-            emailService.send(request.getEmail(), emailTemplates.registrationAttempt());
+            notificationHandoff.raiseAccountNotification(
+                    NotificationEvent.REGISTRATION_ON_EXISTING_EMAIL, existing.getUid());
             log.info("Registration attempt for existing email: uid={}", existing.getUid());
             return AuthResponse.registrationPending(request.getEmail());
         }
@@ -82,7 +81,7 @@ public class AuthService {
         auditLogService.recordAccountEvent(user.getIdUser(), AuditAction.REGISTER, "Account created");
         // Essential: the account is unusable until the code arrives. A failure rolls this
         // transaction back, so the caller can simply register again.
-        verificationService.createAndSendVerification(user, Delivery.ESSENTIAL);
+        verificationService.createAndSendVerification(user, NotificationEvent.VERIFICATION_CODE_SENT);
 
         return AuthResponse.registrationPending(user.getEmail());
     }

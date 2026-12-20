@@ -3,14 +3,15 @@ package com.tasklean.api.auth.refresh;
 import com.tasklean.api.auth.dto.AuthResponse;
 import com.tasklean.api.auth.jwt.JwtService;
 import com.tasklean.api.auth.refresh.dto.RefreshRequest;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.config.JwtConfig;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.device.Device;
 import com.tasklean.api.domain.device.DeviceLoginOutcome;
 import com.tasklean.api.domain.device.DeviceService;
+import com.tasklean.api.domain.notification.catalog.NotificationContext;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.user.User;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -52,10 +53,7 @@ class RefreshTokenServiceTest {
     private DeviceService deviceService;
 
     @Mock
-    private EmailService emailService;
-
-    @Spy
-    private EmailTemplates emailTemplates = new EmailTemplates("http://localhost:3000");
+    private NotificationHandoff notificationHandoff;
 
     @Spy
     private Clock clock = Clock.systemUTC();
@@ -106,7 +104,7 @@ class RefreshTokenServiceTest {
         assertThat(saved.getExpiresAt()).isAfter(LocalDateTime.now(ZoneOffset.UTC).plusDays(13));
         assertThat(saved.getIsRevoked()).isFalse();
 
-        verify(emailService, never()).send(any(), any());
+        verify(notificationHandoff, never()).raiseAccountNotification(any(), any());
     }
 
     @Test
@@ -124,8 +122,11 @@ class RefreshTokenServiceTest {
         verify(refreshTokenRepository).save(captor.capture());
         assertThat(captor.getValue().getDevice()).isEqualTo(device);
 
-        verify(emailService).send("test@example.com",
-                emailTemplates.newSignIn("Chrome on Windows", "203.0.113.5"));
+        verify(notificationHandoff).raiseAccountNotification(
+                eq(NotificationEvent.NEW_DEVICE_SIGN_IN), eq("usr-test-123"),
+                argThat(context -> "Chrome on Windows".equals(context.deviceName())
+                        && "203.0.113.5".equals(context.ipAddress())),
+                isNull());
         verify(auditLogService).recordAccountEvent(eq(1L), eq(AuditAction.NEW_DEVICE_LOGIN), anyString());
     }
 
@@ -140,7 +141,7 @@ class RefreshTokenServiceTest {
 
         refreshTokenService.createRefreshToken(user);
 
-        verify(emailService, never()).send(any(), any());
+        verify(notificationHandoff, never()).raiseAccountNotification(any(), any());
         verify(auditLogService, never()).recordAccountEvent(any(), eq(AuditAction.NEW_DEVICE_LOGIN), anyString());
     }
 

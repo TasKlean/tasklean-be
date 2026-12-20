@@ -374,7 +374,7 @@ public class TaskService {
         // Only an assignment is news. Releasing a task names nobody, so there is nobody it
         // happened to and nothing to tell them.
         if (assignee != null) {
-            notificationHandoff.raise(
+            notificationHandoff.raiseGroupNotification(
                     NotificationEvent.TASK_ASSIGNED,
                     taskContext(saved, caller)
                             .targetMemberUid(assignee.getUid())

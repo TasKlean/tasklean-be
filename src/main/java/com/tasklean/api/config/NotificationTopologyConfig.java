@@ -34,6 +34,14 @@ public class NotificationTopologyConfig {
      */
     private static final Duration PARKED_MESSAGE_TTL = Duration.ofDays(7);
 
+    /**
+     * How long a notification waits on a channel queue before it is no longer worth sending. A
+     * sender that has been down since yesterday should not then deliver yesterday's news; the
+     * in-app record is already written, so nothing is lost by letting the message go. Only the
+     * channel queues carry it - the dispatcher's input is work to do, not news to deliver.
+     */
+    private static final Duration UNDELIVERED_MESSAGE_TTL = Duration.ofHours(12);
+
     /** How many a channel's parked messages may reach before the oldest start being dropped. */
     private static final long CHANNEL_DLQ_MAX_LENGTH = 5_000L;
 
@@ -77,10 +85,15 @@ public class NotificationTopologyConfig {
             String dlq = NotificationQueues.deadLetterOf(name);
             // The routing key a parked message carries is the dead-letter queue's own name, so one
             // dead-letter exchange can serve every queue without their failures mixing.
-            declarables.add(QueueBuilder.durable(name)
+            QueueBuilder queue = QueueBuilder.durable(name)
                     .deadLetterExchange(NotificationQueues.DEAD_LETTER_EXCHANGE)
-                    .deadLetterRoutingKey(dlq)
-                    .build());
+                    .deadLetterRoutingKey(dlq);
+            if (!NotificationQueues.EVENTS.equals(name)) {
+                // An expiry dead-letters like any other failure, so a channel's dead-letter queue
+                // now holds stale news beside genuine failures. That is what drop-head is for.
+                queue.ttl((int) UNDELIVERED_MESSAGE_TTL.toMillis());
+            }
+            declarables.add(queue.build());
             declarables.add(QueueBuilder.durable(dlq)
                     // Bounded, because nothing consumes a dead-letter queue: unbounded, a parked
                     // message nobody came for is kept for ever. Dropping the oldest rather than

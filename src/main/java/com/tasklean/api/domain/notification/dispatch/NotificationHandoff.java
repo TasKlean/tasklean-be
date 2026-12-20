@@ -31,8 +31,19 @@ public class NotificationHandoff {
      * @param event   the event that happened
      * @param context the occurrence, snapshotted by the caller
      */
-    public void raise(NotificationEvent event, NotificationContext context) {
+    public void raiseGroupNotification(NotificationEvent event, NotificationContext context) {
         handOff(NotificationMessage.of(event, context));
+    }
+
+    /**
+     * Raises an account notice that interpolates nothing and keeps no context, which is thirteen of
+     * the sixteen.
+     *
+     * @param event   the account event that happened
+     * @param userUid the account it is about, which is also its only recipient
+     */
+    public void raiseAccountNotification(NotificationEvent event, String userUid) {
+        raiseAccountNotification(event, userUid, NotificationContext.builder().build(), null);
     }
 
     /**
@@ -45,8 +56,8 @@ public class NotificationHandoff {
      *                interpolates nothing. Nothing is encrypted here — the wire seals the whole
      *                payload, so nothing above the publisher port knows about a cipher at all
      */
-    public void raiseAccount(NotificationEvent event, String userUid, NotificationContext context,
-                             String secret) {
+    public void raiseAccountNotification(NotificationEvent event, String userUid,
+                                         NotificationContext context, String secret) {
         handOff(AccountNotificationMessage.of(event, userUid, context, secret));
     }
 

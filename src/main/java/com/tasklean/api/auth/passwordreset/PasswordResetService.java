@@ -5,10 +5,11 @@ import com.tasklean.api.auth.passwordreset.dto.ResetPasswordRequest;
 import com.tasklean.api.auth.refresh.RefreshTokenService;
 import com.tasklean.api.common.ErrorMessages;
 import com.tasklean.api.common.SecureTokens;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.notification.catalog.NotificationContext;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -38,8 +39,7 @@ public class PasswordResetService {
     private final PasswordResetTokenRepository tokenRepository;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-    private final EmailService emailService;
-    private final EmailTemplates emailTemplates;
+    private final NotificationHandoff notificationHandoff;
     private final RefreshTokenService refreshTokenService;
     private final AuditLogService auditLogService;
     private final Clock clock;
@@ -60,7 +60,8 @@ public class PasswordResetService {
 
         if (user.getPasswordHash() == null) {
             // Google-only account: there is no password to reset, so guide the owner by email.
-            emailService.send(user.getEmail(), emailTemplates.googleOnlyReset());
+            notificationHandoff.raiseAccountNotification(
+                    NotificationEvent.PASSWORD_RESET_ON_GOOGLE_ACCOUNT, user.getUid());
             log.info("Password reset requested for Google-only account: uid={}", user.getUid());
             return;
         }
@@ -75,8 +76,10 @@ public class PasswordResetService {
                 .expiresAt(LocalDateTime.now(clock).plusMinutes(TOKEN_EXPIRY_MINUTES))
                 .build());
 
-        emailService.send(user.getEmail(), emailTemplates.passwordReset(rawToken));
-        // Never log the raw token.
+        // The token travels in the clear inside the message and is sealed on the wire; it is
+        // never logged, here or anywhere the message goes.
+        notificationHandoff.raiseAccountNotification(NotificationEvent.PASSWORD_RESET_LINK,
+                user.getUid(), NotificationContext.builder().build(), rawToken);
         log.info("Password reset requested: uid={}", user.getUid());
     }
 
@@ -109,7 +112,7 @@ public class PasswordResetService {
         refreshTokenService.revokeAllUserTokens(user);
 
         // Tell the owner their password changed, so an unauthorized reset is noticeable.
-        emailService.send(user.getEmail(), emailTemplates.passwordChanged());
+        notificationHandoff.raiseAccountNotification(NotificationEvent.PASSWORD_CHANGED, user.getUid());
 
         log.info("Password reset completed: uid={}", user.getUid());
         auditLogService.recordAccountEvent(user.getIdUser(), AuditAction.PASSWORD_RESET, "Password reset");

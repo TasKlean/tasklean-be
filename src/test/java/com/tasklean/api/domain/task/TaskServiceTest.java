@@ -1095,7 +1095,7 @@ class TaskServiceTest {
 
         ArgumentCaptor<NotificationContext> context =
                 ArgumentCaptor.forClass(NotificationContext.class);
-        verify(notificationHandoff).raise(eq(NotificationEvent.TASK_ASSIGNED), context.capture());
+        verify(notificationHandoff).raiseGroupNotification(eq(NotificationEvent.TASK_ASSIGNED), context.capture());
         assertThat(context.getValue().targetMemberUid()).isEqualTo("gm-5");
     }
 
@@ -1113,7 +1113,7 @@ class TaskServiceTest {
         // somebody already received.
         ArgumentCaptor<NotificationContext> context =
                 ArgumentCaptor.forClass(NotificationContext.class);
-        verify(notificationHandoff).raise(any(), context.capture());
+        verify(notificationHandoff).raiseGroupNotification(any(), context.capture());
         assertThat(context.getValue().taskName()).isEqualTo("Clean");
         assertThat(context.getValue().groupUid()).isEqualTo("grp-1");
         assertThat(context.getValue().actorMemberUid()).isEqualTo("gm-" + AUTHOR_ID);
@@ -1130,7 +1130,7 @@ class TaskServiceTest {
         taskService.assignTask("tsk-1", assignTo(null), CALLER_USER_ID);
 
         // Releasing a task names nobody, so there is nobody it happened to.
-        verify(notificationHandoff, never()).raise(any(), any());
+        verify(notificationHandoff, never()).raiseGroupNotification(any(), any());
     }
 
     @Test
@@ -1143,7 +1143,7 @@ class TaskServiceTest {
         assertThatThrownBy(() -> taskService.assignTask("tsk-1", assignTo("gm-outside"), CALLER_USER_ID))
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(taskRepository, never()).save(any());
-        verify(notificationHandoff, never()).raise(any(), any());
+        verify(notificationHandoff, never()).raiseGroupNotification(any(), any());
     }
 
     @Test

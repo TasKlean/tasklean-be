@@ -42,19 +42,19 @@ class NotificationHandoffTest {
     }
 
     @Test
-    void raise_insideATransaction_waitsForTheCommit() {
+    void raiseGroupNotification_insideATransaction_waitsForTheCommit() {
         TransactionSynchronizationManager.initSynchronization();
 
-        notificationHandoff.raise(NotificationEvent.TASK_ASSIGNED, context());
+        notificationHandoff.raiseGroupNotification(NotificationEvent.TASK_ASSIGNED, context());
 
         // Publishing before the commit would announce a change that can still roll back.
         verify(notificationPublisher, never()).publish(any());
     }
 
     @Test
-    void raise_afterTheCommit_publishes() {
+    void raiseGroupNotification_afterTheCommit_publishes() {
         TransactionSynchronizationManager.initSynchronization();
-        notificationHandoff.raise(NotificationEvent.TASK_ASSIGNED, context());
+        notificationHandoff.raiseGroupNotification(NotificationEvent.TASK_ASSIGNED, context());
 
         TransactionSynchronizationManager.getSynchronizations()
                 .forEach(synchronization -> synchronization.afterCommit());
@@ -63,18 +63,18 @@ class NotificationHandoffTest {
     }
 
     @Test
-    void raise_noTransactionOpen_publishesStraightAway() {
-        notificationHandoff.raise(NotificationEvent.TASK_ASSIGNED, context());
+    void raiseGroupNotification_noTransactionOpen_publishesStraightAway() {
+        notificationHandoff.raiseGroupNotification(NotificationEvent.TASK_ASSIGNED, context());
 
         verify(notificationPublisher).publish(any(NotificationMessage.class));
     }
 
     @Test
-    void raise_handOffFailsAfterTheCommit_doesNotUndoTheCallersWork() {
+    void raiseGroupNotification_handOffFailsAfterTheCommit_doesNotUndoTheCallersWork() {
         doThrow(new IllegalStateException("broker down"))
                 .when(notificationPublisher).publish(any());
         TransactionSynchronizationManager.initSynchronization();
-        notificationHandoff.raise(NotificationEvent.TASK_ASSIGNED, context());
+        notificationHandoff.raiseGroupNotification(NotificationEvent.TASK_ASSIGNED, context());
 
         // The caller's change has already committed, so there is nothing left to roll back: the
         // failure is logged and that one notification is lost.
@@ -83,9 +83,9 @@ class NotificationHandoffTest {
     }
 
     @Test
-    void raise_eventSomebodyIsWaitingOn_publishesInlineSoAFailureReachesTheCaller() {
+    void raiseGroupNotification_eventSomebodyIsWaitingOn_publishesInlineSoAFailureReachesTheCaller() {
         // Only an ACCOUNT notice is ever waited on, so this is raised the way one really is.
-        notificationHandoff.raiseAccount(NotificationEvent.VERIFICATION_CODE_SENT, "usr-1",
+        notificationHandoff.raiseAccountNotification(NotificationEvent.VERIFICATION_CODE_SENT, "usr-1",
                 NotificationContext.builder().build(), "123456");
 
         // Inline, inside the caller's transaction: somebody is waiting for this email, so a
@@ -94,12 +94,12 @@ class NotificationHandoffTest {
     }
 
     @Test
-    void raise_waitedOnEventFailsToHandOff_failsTheRequest() {
+    void raiseGroupNotification_waitedOnEventFailsToHandOff_failsTheRequest() {
         doThrow(new IllegalStateException("broker down"))
                 .when(notificationPublisher).publish(any());
         TransactionSynchronizationManager.initSynchronization();
 
-        assertThatThrownBy(() -> notificationHandoff.raiseAccount(
+        assertThatThrownBy(() -> notificationHandoff.raiseAccountNotification(
                 NotificationEvent.REGISTRATION_ON_EXISTING_EMAIL, "usr-1",
                 NotificationContext.builder().build(), null))
                 .isInstanceOf(IllegalStateException.class);
@@ -108,8 +108,8 @@ class NotificationHandoffTest {
     // --- account notices: the credential passes through untouched ---
 
     @Test
-    void raiseAccount_withASecret_passesItThroughInTheClear() {
-        notificationHandoff.raiseAccount(NotificationEvent.PASSWORD_RESET_LINK, "usr-1",
+    void raiseAccountNotification_withASecret_passesItThroughInTheClear() {
+        notificationHandoff.raiseAccountNotification(NotificationEvent.PASSWORD_RESET_LINK, "usr-1",
                 NotificationContext.builder().build(), "the-raw-reset-token");
 
         // Nothing is encrypted above the publisher port. That the broker never sees this in the
@@ -119,8 +119,8 @@ class NotificationHandoffTest {
     }
 
     @Test
-    void raiseAccount_withNoSecret_publishesNone() {
-        notificationHandoff.raiseAccount(NotificationEvent.PASSWORD_CHANGED, "usr-1",
+    void raiseAccountNotification_withNoSecret_publishesNone() {
+        notificationHandoff.raiseAccountNotification(NotificationEvent.PASSWORD_CHANGED, "usr-1",
                 NotificationContext.builder().build(), null);
 
         verify(notificationPublisher).publish(argThat(message ->

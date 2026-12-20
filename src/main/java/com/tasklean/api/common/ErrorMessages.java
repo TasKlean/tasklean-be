@@ -40,9 +40,6 @@ public final class ErrorMessages {
     public static final String NOT_A_VALID_VALUE = "is not a valid value";
     public static final String INTERNAL_ERROR = "An unexpected error occurred";
 
-    public static final String EMAIL_DELIVERY_FAILED =
-            "We could not send the email just now, please try again in a moment";
-
     public static final String NOTIFICATION_HANDOFF_FAILED =
             "We could not send the notification just now, please try again in a moment";
 

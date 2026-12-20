@@ -3,6 +3,7 @@ package com.tasklean.api.domain.notification.dispatch;
 import com.tasklean.api.common.ErrorMessages;
 import com.tasklean.api.common.exception.NotificationHandoffException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -56,7 +57,14 @@ public class AmqpNotificationPublisher implements NotificationPublisher {
         // Somebody is waiting on this one, so the request may not report success until the broker
         // has taken the message. Unconfirmed, the caller retries and the domain change rolls back.
         CorrelationData correlation = new CorrelationData(message.id());
-        send(message, correlation);
+        try {
+            send(message, correlation);
+        } catch (AmqpException e) {
+            // An unreachable broker is the likeliest failure of all, and left unwrapped it carried
+            // none of this policy: the request answered 500 with a generic message instead of the
+            // 503 that tells the caller to try again.
+            throw refused(message, "the broker could not be reached", e);
+        }
         awaitConfirm(message, correlation);
     }
 

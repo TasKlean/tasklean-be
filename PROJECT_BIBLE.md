@@ -433,7 +433,7 @@ Because nothing is read off an association, the finders carry **no `@EntityGraph
 
 ### How a notification gets raised
 
-A producer says what happened and nothing more: `NotificationHandoff.raise(event, context)` for a group event, `raiseAccount(event, userUid, context, secret)` for an account notice. Everything downstream is derived from the catalog.
+A producer says what happened and nothing more: `NotificationHandoff.raiseGroupNotification(event, context)` for a group event, `raiseAccountNotification(event, userUid, context, secret)` for an account notice. Everything downstream is derived from the catalog.
 
 **Two message shapes, sealed, and the split is by what may be kept.** `RaisedNotification` permits exactly two: `NotificationMessage` for a group event, `AccountNotificationMessage` for an account notice, which adds the subject's uid and the credential three of the templates interpolate. A type of its own rather than two more fields on the first, because the context is the half that gets **stored** as the in-app record - so a group notification has no field for a credential at all, and a reset token cannot reach a stored row by mistake rather than by somebody remembering not to put it there. Sealed, so the dispatcher's two paths are exhaustive at compile time and a third shape cannot be added without every reader being made to say what it does with it. The two are **not interchangeable**, and each path says so: an account notice raised as a group event would look for a group it never has, and a group event raised as an account notice would reach one person instead of everybody with a stake.
 
@@ -461,7 +461,9 @@ A confirm is not a delivery guarantee and not a routing one. The broker acks an 
 
 `notifications.transport=inprocess` binds the port back to the in-process adapter, which is what keeps the application startable with no broker at all - and the reason S3 could be built without touching a single domain class.
 
-**The topology is code** (`NotificationTopologyConfig`), so a fresh broker in any environment ends up identical and nobody has to click through a management UI. One topic exchange, four durable queues - the dispatcher's input plus transactional email, account email and push - and **a dead-letter queue per queue** rather than one shared bucket, because a parked message has to say which queue gave up on it and a failed push mixed in with failed email tells you nothing. One dead-letter exchange serves all of them, the routing key being the parked queue's own name. Only `notification.events` has a consumer today: the channel queues exist, durable and empty, waiting for stages 4 and 6.
+**The topology is code** (`NotificationTopologyConfig`), so a fresh broker in any environment ends up identical and nobody has to click through a management UI. One topic exchange, four durable queues - the dispatcher's input plus transactional email, account email and push - and **a dead-letter queue per queue** rather than one shared bucket, because a parked message has to say which queue gave up on it and a failed push mixed in with failed email tells you nothing. One dead-letter exchange serves all of them, the routing key being the parked queue's own name. **A channel queue is published to only once something reads it.** `AmqpChannelHandoff` holds the set of channels with a sender, and skips the rest. That is not caution for its own sake: push is on by default for all twenty-four group events, so publishing it before the sender exists would put an undeliverable message on the queue for every notification the application raises - and with a channel TTL, park each one in the dead-letter queue that is supposed to mean something genuinely failed. The two email queues are consumed by the notification service; `notification.push` stays declared and empty until stage 6 adds its sender and its name to that set together.
+
+**A channel queue expires its news; the dispatcher's input deliberately does not.** Twelve hours on the three channel queues. A sender that has been down since yesterday should not then deliver yesterday's news, and the in-app record was written before any channel was consulted, so letting the message go loses nothing anybody can see. `notification.events` carries no expiry: that queue is work to do rather than news to deliver, and expiring one of its messages would throw a notification away before anything had so much as decided who it was for. An expiry dead-letters like any other failure, so a channel's dead-letter queue holds stale news beside genuine failures - which is the second reason it drops its oldest first.
 
 **A dead-letter queue is bounded, and never dead-letters itself.** Seven days and a message cap, oldest dropped first: nothing consumes one, so unbounded it keeps a parked message for ever, and a parked message is the one most likely to be carrying a credential. A week is long enough that a weekend does not lose one, and not longer than that for the same reason it is bounded at all. The dispatcher's own gets **20000 against a channel's 5000** - everything passes through `notification.events` first, so a failure there parks every notification in the system while a channel failure parks only that channel's share; it is also the likelier failure, the dispatcher doing the reads, the resolution and the inserts where a sender only sends, and its messages are the smaller of the two, carrying no recipient. Oldest-dropped rather than publish-refused, so a flood of stale failures cannot stop a fresh one from parking - which is the one anybody is going to look at. And **no `x-dead-letter-exchange` on a dead-letter queue**: with a TTL, one would park its own expiries back into itself, for ever. An expired message is simply gone, which is the point.
 
@@ -479,7 +481,7 @@ A confirm is not a delivery guarantee and not a routing one. The broker acks an 
 
 **Fan-out is the dispatcher's, not the producer's.** It reads the catalog, resolves the recipients (`RecipientResolver`), writes the in-app record, then asks `NotificationSettingsResolver` per recipient and channel. Two settings queries for the whole fan-out whatever its size, as `UploadVisibility` does. The record is written **before any channel is consulted** - in-app is not a channel, so a notification is never lost, only quiet.
 
-An **account notice takes the short path**: no group, no roster, no settings - the recipient is the subject by definition and N20 makes the notice unconfigurable - so it is the user lookup, the in-app record, and one hand-off to the account-email queue.
+An **account notice takes the short path**: no group, no roster, no settings - the recipient is the subject by definition and N20 makes the notice unconfigurable - so it is the user lookup, the in-app record, and one hand-off to the account-email queue. **A subject that lookup cannot find is retried, not dropped**: an essential notice is published from *inside* the producer's transaction, so the dispatch can read before that commit has landed. Acking there lost a verification code in silence while the request still answered 200, so it throws instead - a retry two seconds later finds the row, and a subject that genuinely is not there parks where somebody can see it.
 
 The group lookup is **unfiltered**, because an event about a group being deleted is raised against a group on its way out and still has to reach the people who were in it. So is the user lookup behind an account notice, and for the same kind of reason: "your account was deactivated" is a notice about the row no longer being active. A message missing a field its event declares is **dropped with an ERROR** rather than half-delivered: it would reach nobody, or the wrong people, with nothing to show it had happened.
 
@@ -682,7 +684,7 @@ set). Constants live in `common/ErrorCodes.java`; a 401 gets one by throwing
 | `PASSWORD_INVALID` | `/api/account/**` re-auth (change password, deactivate, 2FA setup/disable/regenerate) | flag the password field, keep the form open |
 | `TWO_FACTOR_CODE_INVALID` | 2FA enable / verify / disable, and any credential change on `/api/account` while two-factor is on | flag the code field, let them retype |
 | `TWO_FACTOR_CHALLENGE_INVALID` | 2FA verify: unknown, expired, spent, out of attempts, factor removed | restart the sign-in |
-| `EMAIL_DELIVERY_FAILED` | register (503), when the mail provider refuses | tell them to try again shortly; nothing was created |
+| `NOTIFICATION_HANDOFF_FAILED` | register (503), when the broker will not take the message | tell them to try again shortly; nothing was created |
 
 Rules for adding one:
 - A code is never finer-grained than the message it accompanies. The five unusable-challenge cases share
@@ -691,78 +693,62 @@ Rules for adding one:
   would be an account-enumeration oracle. `AuthServiceTest` asserts the thrown type carries no code.
 - Codes that name account state (`EMAIL_NOT_VERIFIED`, `ACCOUNT_DEACTIVATED`) are only reachable *after*
   the caller proved ownership, which is why the login flow checks the password first.
-- `EMAIL_DELIVERY_FAILED` is deliberately **not** returned by forgot-password or resend-verification,
-  even though those also depend on an email. See **Email delivery policy**.
+- `NOTIFICATION_HANDOFF_FAILED` is deliberately **not** returned by forgot-password or
+  resend-verification, even though those also depend on an email. See **Email delivery policy**.
 
-### How an email is composed
+### Where email comes from
 
-A template declares its content as a list of `EmailBlock`s (`common/email/html/`) - heading, paragraph,
-note, button, code, data row - and `EmailLayout` renders that one list **twice**: as the HTML document
-and as the plain-text part. Neither part is written by hand, so the two cannot drift; adding an email
-means adding a template, and adding a kind of content means adding a block.
+**This application sends no email.** There is no mail dependency, no `spring.mail.*`, no template and no
+`EmailService`: an endpoint raises a notification, the dispatcher resolves the recipient and publishes to
+a channel queue, and the **notification service** - a separate Go process - renders and sends. So adding
+an email is a catalog entry here plus a template there, and the provider, the sender address and every
+word of the copy live in that service's environment and repository, not this one.
 
-- **Both parts, always.** The message is multipart/alternative. The text part is the fallback for clients
-  that will not render HTML, and an HTML-only message also scores worse with spam filters.
-- **A button always carries its URL in full** underneath it, because a client may strip the button and a
-  reader may not be able to tap it.
-- **Blocks escape what they interpolate** (`EmailBlock.escape`). This matters: the sign-in alert prints a
-  device name derived from the caller's own `User-Agent`, which would otherwise be markup injection into
-  the message body. Plain text had no such hole, HTML does.
-- **Tables and inline styles, px and hex.** Outlook on Windows renders with Word's engine - no flexbox,
-  no grid, no CSS variables, no rem.
-- **The logo is attached inline** (`src/main/resources/email/logo.png`, content id `logo`), not linked:
-  an inline part renders without the reader allowing remote images, and there is no URL to keep alive.
-  It is the light-blue mark on the slate header band, which stays slate in both schemes, so one asset
-  covers both. `addInline` must be called **after** `setText` or the image silently detaches.
-- **Dark mode is honoured where it can be.** `color-scheme`/`supported-color-schemes` plus a
-  `prefers-color-scheme` block (the only styles that cannot be inline, since a media query needs a class)
-  give a true dark scheme in Apple Mail and Outlook. **Gmail ignores it on every platform** and
-  force-inverts instead, which is why the light palette avoids pure white and the brand band is solid.
+What the old `common/email` package learned is worth knowing, because the same constraints apply wherever
+the rendering ended up: both body parts always (multipart/alternative, since a text part is the fallback
+and an HTML-only message scores worse with spam filters); a button carries its URL in full underneath it;
+**whatever is interpolated must be escaped**, the sign-in alert printing a device name derived from the
+caller's own `User-Agent`; tables and inline styles, px and hex, because Outlook on Windows renders with
+Word's engine; the logo attached inline rather than linked, so it renders without the reader allowing
+remote images; and dark mode honoured where it can be, Gmail ignoring it on every platform and
+force-inverting instead.
 
 ### Email delivery policy
 
-`EmailTemplates` (`common/email/`) holds every email the app sends as an `EmailContent` record - subject,
-both body parts and a `Delivery` (`common/email/Delivery.java`) that decides what happens when the
-provider refuses. `EmailService.send(to, content)` is the **only** way out to the mail provider and
-applies that policy, so the failure behaviour of a flow is a property of its template, not of its caller:
-a service picks a template, it cannot pick what a refusal means.
-
-- **`ADVISORY`** — caught, logged at WARN (subject only, never the body: bodies carry codes, links and
-  device details), never rethrown. Correct whenever the operation has already happened: a sign-in alert,
-  a password-changed notice, a 2FA change. *A refused sign-in alert used to 500 the whole login, because
-  `createRefreshToken` is `@Transactional` and the throw rolled the device row back with it.*
-- **`ESSENTIAL`** — caught, logged, rethrown as `EmailDeliveryException` → **503** with
-  `EMAIL_DELIVERY_FAILED`. Used by registration: the account is unusable until the code arrives, and
-  because `register` is `@Transactional` the failure discards the half-made user so the caller can simply
-  register again.
+A failed send can no longer fail a request - the send happens in another process, after the hand-off. What
+survives is the same judgement one step earlier: **`NotificationEvent.failsRequest` decides whether a
+failed hand-off fails the request.** True publishes inline, inside the caller's transaction, so a refusal
+rolls the domain change back and the caller is told to retry; false publishes after the commit, where a
+failure costs that one notification and never the action somebody just took.
 
 **The choice is not "how important is this email".** It is *does this endpoint have a branch that sends
 nothing* — because if it does, an error on the sending branch tells the caller which branch ran:
 
-| Flow | Policy | Why |
+| Flow | `failsRequest` | Why |
 |---|---|---|
-| `register` | ESSENTIAL | **Both** branches email (verification code, or the "account already exists" notice to the real owner), so an outage fails both identically and leaks nothing |
-| `forgot-password` | ADVISORY | Unknown or deactivated addresses are a silent no-op, so a 503 for a real one would be an account-existence oracle. The user simply gets no email — accepted deliberately |
-| `resend-verification` | ADVISORY | Same shape: a no-op for unknown or already-verified addresses |
-| `verify-email`, `google` | ADVISORY | The welcome email. Both senders are `@Transactional`, so an essential failure would roll back the verification or the account creation itself - a mail outage would stop people finishing sign-up |
-| everything else | ADVISORY | The operation already committed |
+| `register` | **true** | **Both** branches email (verification code, or the "account already exists" notice to the real owner), so an outage fails both identically and leaks nothing |
+| `forgot-password` | false | Unknown or deactivated addresses are a silent no-op, so a 503 for a real one would be an account-existence oracle. The user simply gets no email — accepted deliberately |
+| `resend-verification` | false | Same shape: a no-op for unknown or already-verified addresses |
+| `verify-email`, `google` | false | The welcome email. Both senders are `@Transactional`, so failing the request would roll back the verification or the account creation itself - a mail outage would stop people finishing sign-up |
+| everything else | false | The operation already committed |
 
-This is why the registration-attempt notice is ESSENTIAL although it creates nothing: it exists to avoid
-revealing account existence, so it has to fail in step with the branch it is hiding.
+So exactly two of the sixteen account events are essential: `VERIFICATION_CODE_SENT` and
+`REGISTRATION_ON_EXISTING_EMAIL`. The second creates nothing, and is essential precisely because it
+exists to avoid revealing account existence - it has to fail in step with the branch it is hiding.
+`VERIFICATION_CODE_RESENT` was once declared essential on the reasoning that a resend has no silent
+branch, which is exactly backwards: `resendVerification` is a no-op for an unknown or already-verified
+address, so a 503 for the addresses that do exist is the difference a caller needs to tell them apart.
 
-**The flag in the catalog is the same judgement, written down twice.** `NotificationEvent.failsRequest`
-says whether a failed *hand-off* fails the request, as `Delivery` says whether a failed *send* does, and
-`AccountEventDeliveryContractTest` is the register that holds the two to each other - every `ACCOUNT`
-event paired with the template it sends, asserted both ways so neither an unclassified event nor an
-unraised template passes. Written while `Delivery` still exists, because the cutover deletes it and
-leaves the flag as the only statement of the policy. It has already earned its keep:
-`VERIFICATION_CODE_RESENT` was declared essential on the reasoning that a resend has no silent branch,
-which is exactly backwards - `resendVerification` is a no-op for an unknown or already-verified address,
-so a 503 for the addresses that do exist is the difference a caller needs to tell them apart.
+**Every way the broker can refuse answers one 503**, `NOTIFICATION_HANDOFF_FAILED`: unreachable,
+unconfirmed, refused, unroutable. The unreachable case is the likeliest and the one that escapes most
+easily - the send throws before any confirm can arrive, so left unwrapped it bypassed the policy entirely
+and answered a generic 500.
 
-Not covered: latency. Advisory sends are still synchronous, so a slow provider adds up to the 5s SMTP
-timeout to the request. `@Async` would fix that but introduces send-before-commit and send-after-rollback
-problems, so it is deliberately a separate change.
+What the cutover removed, besides the 830 lines: the old latency problem (an advisory send was synchronous,
+so a slow provider added up to the 5s SMTP timeout to the request) and `AccountEventDeliveryContractTest`,
+the register that paired every `ACCOUNT` event with its template both ways. The notification service holds
+its own equivalent, but **its event list is hand-maintained from ours** - so a seventeenth account event
+added here fails nothing on either side until a message hits that service's unknown-event path.
 
 ### Generated contract
 
@@ -1339,13 +1325,6 @@ Active profile set via `SPRING_PROFILES_ACTIVE` env var (defaults to `dev`).
 | `CORS_ALLOWED_ORIGINS` | required outside dev — unset fails startup (dev profile defaults to `http://localhost:3000`) | Comma-separated browser origins allowed to call `/api/**` |
 | `APP_BASE_URL` | required outside dev — unset fails startup (dev profile defaults to `http://localhost:3000`) | Frontend origin for links in emails (e.g. the verify-email link) |
 | `GOOGLE_CLIENT_ID` | base (all profiles) | Google OAuth client ID (token audience; the only Google value the backend uses) |
-| `MAIL_HOST` | required outside dev (dev defaults to `localhost`) | SMTP host — the Mailpit container in dev, a hosted sandbox on staging |
-| `MAIL_PORT` | required outside dev (dev defaults to `1025`) | SMTP port |
-| `MAIL_USERNAME` | required outside dev (dev defaults to empty) | SMTP username |
-| `MAIL_PASSWORD` | required outside dev (dev defaults to empty) | SMTP password |
-| `MAIL_FROM` | optional (defaults to `noreply@tasklean.app`) | Sender on outgoing mail; a real-delivery provider only accepts a verified address |
-| `MAIL_SMTP_AUTH` | optional (base defaults true, dev false) | Whether to authenticate; off in dev because Mailpit speaks plain SMTP |
-| `MAIL_SMTP_STARTTLS` | optional (base defaults true, dev false) | Whether to upgrade the connection with STARTTLS |
 | `S3_ENDPOINT` | required outside dev (dev defaults to the LocalStack container) | S3-compatible endpoint — `https://<account-id>.r2.cloudflarestorage.com` for Cloudflare R2 |
 | `S3_BUCKET` | required outside dev (dev defaults to `tasklean-dev`) | Bucket holding uploaded images; one per environment |
 | `S3_ACCESS_KEY` | required outside dev (dev defaults to LocalStack's `test`) | Bucket access key id, scoped to that one bucket |
@@ -1381,7 +1360,7 @@ docker-compose down -v        # Destroy the Postgres container + volume (full re
 
 Docker Compose runs Postgres, Mailpit and LocalStack — the app itself runs on the host. The Compose file reads `DB_USERNAME` and `DB_PASSWORD` from `.env` with defaults. On fresh start after `down -v`, Flyway re-runs all migrations + seed data automatically.
 
-**Mail in dev goes to Mailpit**, the local SMTP catcher: everything the app sends is captured and nothing leaves the machine, so there is no account and no quota. Read it at **http://localhost:8025**; it keeps the last 500 messages **in memory only**, so a restart empties the inbox. The dev profile defaults `MAIL_HOST`/`MAIL_PORT` to `localhost:1025` with auth and STARTTLS off, so a fresh clone sends mail with no configuration — but a `MAIL_HOST` left set in `.env` wins over that default, and a *blank* one overrides it with an empty string rather than falling back. Outside dev the four `MAIL_*` values are required and point at a hosted sandbox (see **Configuration strategy**); swapping provider is env-only and touches no code.
+**Mail in dev goes to Mailpit**, the local SMTP catcher: nothing leaves the machine, so there is no account and no quota. Read it at **http://localhost:8025**; it keeps the last 500 messages **in memory only**, so a restart empties the inbox. **This application does not send to it** - the notification service does, and `docker-compose` points its container there, so a fresh clone needs no mail configuration of any kind. The `MAIL_*` values belong to that service's environment; none of them is read here, in any profile.
 
 **The image bucket in dev is LocalStack**, and `docker/localstack/init-bucket.sh` creates the bucket and applies its CORS rules on every start, so a fresh clone uploads with no configuration and no console step. Production is **Cloudflare R2**, told apart from the local one by `storage.*` env vars alone — see `docs/bucket-setup.md` for the token, the CORS policy and the rule that the bucket must stay private. **LocalStack is MinIO's replacement because MinIO's community images now require registry credentials**, which would break clone-and-run; it is an emulator rather than an enforcer, so two differences matter. Its signature validation is off by default and would accept an upload whose size or content type differs from the one we signed for, which is why Compose sets `S3_SKIP_SIGNATURE_VALIDATION: 0` (with it set, an oversize PUT answers 403 exactly as R2 does). And it enforces no bucket policy, so an unsigned GET succeeds locally while R2 refuses it — local dev therefore cannot prove the privacy property, and the API never treats the bucket's own refusal as the only guard.
 
@@ -1563,7 +1542,7 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 
 *notification catalog* - `NotificationEventTest` 9 (the register of the event catalog: every event declares the context its recipient rule walks, an entity-level event carries its group, a default channel is one the event can use, and an account notice is email-only and not configurable) · `RecipientResolverTest` 10 (each recipient shape, their union, and that the actor is dropped unless the event asks for them) · `NotificationSettingsResolverTest` 12 (the whole precedence matrix, a group silence over every account choice, and a stored name the catalog has dropped deciding nothing).
 
-*notification pipeline* - `NotificationDispatcherTest` 10 (who an event reaches, that the in-app record is written before any channel is consulted, that an incomplete message is refused before any roster is read, and that a deleted group still reaches who was in it) · `NotificationHandoffTest` 8 (published after the commit, or inline when somebody is waiting on it; a failure after the commit cannot undo the caller's work; a credential passed through in the clear, the wire being what seals it) · `InProcessNotificationPublisherTest` 1 (the dispatch runs in its own transaction, joining being silent data loss) · `NotificationRecorderTest` 2 (a row per recipient, each with its own uid) · `NotificationPurgerTest` 7 (one flat window read or unread, worked through in batches) · `AmqpNotificationPublisherTest` 8 (an advisory event waits for nothing, an essential one fails the request when the broker refuses, times out, or acks a message no queue received; persistent, carrying its id, and sealed) · `NotificationWireTest` 12 (what a queue is allowed to hold: that nothing but the id and the event survives sealing on any of the four shapes, that a fresh IV makes two identical notifications unrecognisable as such, that every shape round-trips including a date and a credential, and that a wrong key fails while naming the message and nothing of its payload) · `NotificationTopologyConfigTest` 7 (every queue durable with its own dead-letter queue; every dead-letter queue bounded, dropping its oldest first, the dispatcher's capped higher, and none of them dead-lettering itself; a dated context surviving the converter inside the envelope) · `NotificationEventListenerTest` 4 (opens the envelope and hands on either shape, chosen by the event's class, and lets both a failed dispatch and a payload that will not open out rather than acknowledging a notification it never delivered) · `NotificationMessageTest` 1 (two identical occurrences get different ids).
+*notification pipeline* - `NotificationDispatcherTest` 17 (who an event reaches, that the in-app record is written before any channel is consulted, that an incomplete message is refused before any roster is read, that a deleted group still reaches who was in it, and that a subject it cannot find is retried rather than dropped) · `NotificationHandoffTest` 8 (published after the commit, or inline when somebody is waiting on it; a failure after the commit cannot undo the caller's work; a credential passed through in the clear, the wire being what seals it) · `InProcessNotificationPublisherTest` 1 (the dispatch runs in its own transaction, joining being silent data loss) · `NotificationRecorderTest` 2 (a row per recipient, each with its own uid) · `NotificationPurgerTest` 7 (one flat window read or unread, worked through in batches) · `AmqpNotificationPublisherTest` 9 (an advisory event waits for nothing, an essential one fails the request when the broker is unreachable, refuses, times out, or acks a message no queue received; persistent, carrying its id, and sealed) · `AmqpChannelHandoffTest` 4 (email sealed onto the shared queue, an account notice onto its own and never the shared one, every message persistent and carrying its id, and push published nowhere while it has no sender) · `NotificationWireTest` 12 (what a queue is allowed to hold: that nothing but the id and the event survives sealing on any of the four shapes, that a fresh IV makes two identical notifications unrecognisable as such, that every shape round-trips including a date and a credential, and that a wrong key fails while naming the message and nothing of its payload) · `NotificationTopologyConfigTest` 8 (every queue durable with its own dead-letter queue; a channel queue expiring its news where the dispatcher's input deliberately does not; every dead-letter queue bounded, dropping its oldest first, the dispatcher's capped higher, and none of them dead-lettering itself; a dated context surviving the converter inside the envelope) · `NotificationEventListenerTest` 4 (opens the envelope and hands on either shape, chosen by the event's class, and lets both a failed dispatch and a payload that will not open out rather than acknowledging a notification it never delivered) · `NotificationMessageTest` 1 (two identical occurrences get different ids).
 
 *label* - `CategoryServiceTest` 20 and `TagServiceTest` 22 (normalisation, the duplicate refusal, the revive, the rename checks, the `status` reads; a category's usage check against a tag's absence of one, and the tag's per-field write rule) · `TagResolverTest` 8 · `LabelNamesTest` 5 · `CategorySecurityTest` 7 · `TagSecurityTest` 7 · `CategoryControllerSecurityTest` 9 · `TagControllerSecurityTest` 8.
 
@@ -1573,9 +1552,7 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 
 *upload* - `UploadServiceTest` 50 (signing per purpose, and attach's happy path, clear, replace, re-send and every refusal for each of the four, plus the batch read's narrowing, dedupe and omissions) · `UploadVisibilityTest` 18 (the read rule per purpose, that its audience costs one query for a hundred images, and that a picture of another household is never signed into a group read) · `ImageSignatureTest` 10 (each allowlisted type accepted only on its own magic number) · `UploadSweeperTest` 6 · `S3ObjectStorageTest` 17 (including the real signature a download carries: dated to its window's start, identical inside it, fresh past it, and a max-age that never outlives it) · `UploadSecurityTest` 3 · `UploadControllerSecurityTest` 33 (including the batch’s own bounds - an empty list, a blank uid among them and one over the cap) · `PhotoUrlsTest` 7 (that a page's pictures are signed only for the household the read was authorized for, and that rows with none ask the database nothing).
 
-*email* - `EmailTemplatesTest` 22 (link construction, the copy of every template, and each one's delivery policy) · `EmailBlockTest` 7 (escaping per part) · `EmailLayoutTest` 4 · `EmailServiceTest` 6.
-
-*platform* - `GlobalExceptionHandlerTest` 21 · `ApiErrorControllerTest` 4 · `RateLimitFilterTest` 16 (each tier, and the keying a forged header cannot escape) · `CaffeineBucketRegistryTest` 3 · `ClientIpResolverTest` 17 (every rung, and the untrusted header ignored) · `RequestContextTest` 12 · `PasswordPolicyValidatorTest` 19.
+*platform* - `GlobalExceptionHandlerTest` 20 · `ApiErrorControllerTest` 4 · `RateLimitFilterTest` 18 (each tier, and the keying a forged header cannot escape) · `CaffeineBucketRegistryTest` 3 · `ClientIpResolverTest` 17 (every rung, and the untrusted header ignored) · `RequestContextTest` 12 · `PasswordPolicyValidatorTest` 19.
 
 **The load-bearing guards.** These are the only thing standing between a plausible change and a silent regression, so read them before touching what they cover:
 

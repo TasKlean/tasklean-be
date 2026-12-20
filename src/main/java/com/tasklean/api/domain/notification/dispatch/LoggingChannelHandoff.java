@@ -2,14 +2,16 @@ package com.tasklean.api.domain.notification.dispatch;
 
 import com.tasklean.api.domain.notification.catalog.NotificationChannel;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * The hand-off until a channel has a sender: it records that a notification was due on a channel
- * and goes no further. Keeps the dispatcher complete and provable before email and push exist.
+ * The hand-off for a process with no broker: it records that a notification was due on a channel
+ * and goes no further. Paired with {@code notifications.transport=inprocess}, like the publisher.
  */
 @Slf4j
 @Component
+@ConditionalOnProperty(name = "notifications.transport", havingValue = "inprocess")
 public class LoggingChannelHandoff implements ChannelHandoff {
 
     @Override

@@ -3,10 +3,10 @@ package com.tasklean.api.auth.passwordreset;
 import com.tasklean.api.auth.passwordreset.dto.ForgotPasswordRequest;
 import com.tasklean.api.auth.passwordreset.dto.ResetPasswordRequest;
 import com.tasklean.api.auth.refresh.RefreshTokenService;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -47,10 +47,7 @@ class PasswordResetServiceTest {
     private PasswordEncoder passwordEncoder;
 
     @Mock
-    private EmailService emailService;
-
-    @Spy
-    private EmailTemplates emailTemplates = new EmailTemplates("http://localhost:3000");
+    private NotificationHandoff notificationHandoff;
 
     @Mock
     private RefreshTokenService refreshTokenService;
@@ -98,8 +95,11 @@ class PasswordResetServiceTest {
 
         verify(tokenRepository).deleteByUserIdUser(1L);
         verify(tokenRepository).save(any(PasswordResetToken.class));
-        verify(emailService).send(eq("bob@example.com"),
-                argThat(content -> content.text().contains("/reset-password?token=")));
+        // The link is the sender's to build now; what this side owes is the raw token,
+        // which must reach the message and never the log.
+        verify(notificationHandoff).raiseAccountNotification(
+                eq(NotificationEvent.PASSWORD_RESET_LINK), eq("usr-1"), any(),
+                argThat(token -> token != null && !token.isBlank()));
     }
 
     @Test
@@ -109,7 +109,7 @@ class PasswordResetServiceTest {
         passwordResetService.requestReset(forgot("nobody@example.com"));
 
         verify(tokenRepository, never()).save(any());
-        verifyNoInteractions(emailService);
+        verifyNoInteractions(notificationHandoff);
     }
 
     @Test
@@ -121,7 +121,7 @@ class PasswordResetServiceTest {
         passwordResetService.requestReset(forgot("bob@example.com"));
 
         verify(tokenRepository, never()).save(any());
-        verifyNoInteractions(emailService);
+        verifyNoInteractions(notificationHandoff);
     }
 
     @Test
@@ -133,10 +133,12 @@ class PasswordResetServiceTest {
 
         passwordResetService.requestReset(forgot("bob@example.com"));
 
-        verify(emailService).send("bob@example.com", emailTemplates.googleOnlyReset());
+        verify(notificationHandoff).raiseAccountNotification(
+                NotificationEvent.PASSWORD_RESET_ON_GOOGLE_ACCOUNT, "usr-1");
         verify(tokenRepository, never()).save(any());
-        verify(emailService, never()).send(anyString(),
-                argThat(content -> content.text().contains("/reset-password?token=")));
+        // Guided by email, but never given a token: there is no password here to reset.
+        verify(notificationHandoff, never()).raiseAccountNotification(
+                eq(NotificationEvent.PASSWORD_RESET_LINK), any(), any(), any());
     }
 
     // --- resetPassword ---
@@ -160,7 +162,7 @@ class PasswordResetServiceTest {
         assertThat(token.getUsed()).isTrue();
         verify(userRepository).save(user);
         verify(refreshTokenService).revokeAllUserTokens(user);
-        verify(emailService).send("bob@example.com", emailTemplates.passwordChanged());
+        verify(notificationHandoff).raiseAccountNotification(NotificationEvent.PASSWORD_CHANGED, "usr-1");
         verify(auditLogService).recordAccountEvent(eq(1L),
                 eq(AuditAction.PASSWORD_RESET), anyString());
     }

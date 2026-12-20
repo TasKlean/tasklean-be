@@ -5,14 +5,15 @@ import com.tasklean.api.auth.jwt.JwtService;
 import com.tasklean.api.auth.refresh.dto.RefreshRequest;
 import com.tasklean.api.common.ErrorMessages;
 import com.tasklean.api.common.SecureTokens;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.config.JwtConfig;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.device.Device;
 import com.tasklean.api.domain.device.DeviceLoginOutcome;
 import com.tasklean.api.domain.device.DeviceService;
+import com.tasklean.api.domain.notification.catalog.NotificationContext;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.user.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,8 +42,7 @@ public class RefreshTokenService {
     private final JwtConfig jwtConfig;
     private final AuditLogService auditLogService;
     private final DeviceService deviceService;
-    private final EmailService emailService;
-    private final EmailTemplates emailTemplates;
+    private final NotificationHandoff notificationHandoff;
     private final Clock clock;
 
     /**
@@ -59,8 +59,13 @@ public class RefreshTokenService {
 
         if (outcome.isNew() && outcome.device() != null) {
             Device device = outcome.device();
-            emailService.send(user.getEmail(),
-                    emailTemplates.newSignIn(device.getDeviceName(), device.getIpAddress()));
+            notificationHandoff.raiseAccountNotification(NotificationEvent.NEW_DEVICE_SIGN_IN,
+                    user.getUid(),
+                    NotificationContext.builder()
+                            .deviceName(device.getDeviceName())
+                            .ipAddress(device.getIpAddress())
+                            .build(),
+                    null);
             auditLogService.recordAccountEvent(user.getIdUser(), AuditAction.NEW_DEVICE_LOGIN,
                     "New device signed in: " + device.getDeviceName());
         }

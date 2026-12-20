@@ -7,14 +7,13 @@ import com.tasklean.api.auth.jwt.JwtService;
 import com.tasklean.api.auth.refresh.RefreshTokenService;
 import com.tasklean.api.auth.twofactor.TwoFactorChallengeService;
 import com.tasklean.api.auth.verification.VerificationService;
-import com.tasklean.api.common.email.Delivery;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
-import com.tasklean.api.common.exception.EmailNotVerifiedException;
 import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.exception.AuthFailureException;
+import com.tasklean.api.common.exception.EmailNotVerifiedException;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -58,10 +57,7 @@ class AuthServiceTest {
     private AuditLogService auditLogService;
 
     @Mock
-    private EmailService emailService;
-
-    @Spy
-    private EmailTemplates emailTemplates = new EmailTemplates("http://localhost:3000");
+    private NotificationHandoff notificationHandoff;
 
     @Mock
     private TwoFactorChallengeService twoFactorChallengeService;
@@ -110,7 +106,8 @@ class AuthServiceTest {
         assertThat(response.getToken()).isNull();
         assertThat(response.getEmail()).isEqualTo("new@example.com");
         assertThat(response.getMessage()).contains("verification code");
-        verify(verificationService).createAndSendVerification(any(User.class), eq(Delivery.ESSENTIAL));
+        verify(verificationService).createAndSendVerification(any(User.class),
+                eq(NotificationEvent.VERIFICATION_CODE_SENT));
         verify(auditLogService).recordAccountEvent(eq(99L),
                 eq(AuditAction.REGISTER), anyString());
     }
@@ -173,7 +170,8 @@ class AuthServiceTest {
         assertThat(response.getEmail()).isEqualTo("existing@example.com");
         assertThat(response.getMessage()).contains("verification code");
         // The real owner is notified by email; nothing is created and no code is sent.
-        verify(emailService).send("existing@example.com", emailTemplates.registrationAttempt());
+        verify(notificationHandoff).raiseAccountNotification(
+                NotificationEvent.REGISTRATION_ON_EXISTING_EMAIL, "usr-existing-123");
         verify(userRepository, never()).save(any());
         verify(verificationService, never()).createAndSendVerification(any(), any());
     }

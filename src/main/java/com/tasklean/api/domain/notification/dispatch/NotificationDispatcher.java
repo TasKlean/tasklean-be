@@ -130,8 +130,13 @@ public class NotificationDispatcher {
         // account no longer being active, so the row it is about is never the active one.
         Optional<User> subject = userRepository.findByUid(message.userUid());
         if (subject.isEmpty()) {
-            log.warn("Account notice dropped, user not found: event={}", event.name());
-            return;
+            // Thrown rather than dropped, because the usual reason is a race and not a mistake: an
+            // essential notice is published from inside the producer's transaction, so this can read
+            // before that commit lands. Returning here acked the message, which lost a verification
+            // code in silence while the request still answered 200. A retry two seconds later finds
+            // the row; a subject that truly is not there parks, where it can be seen.
+            throw new IllegalStateException(
+                    "Account notice subject not found, retrying: event=" + event.name());
         }
 
         // Written for an account notice too: somebody who deleted the email still finds it here.

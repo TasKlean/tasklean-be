@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 class NotificationTopologyConfigTest {
 
     private static final int SEVEN_DAYS_IN_MILLIS = 7 * 24 * 60 * 60 * 1000;
+    private static final int TWELVE_HOURS_IN_MILLIS = 12 * 60 * 60 * 1000;
 
     private final NotificationTopologyConfig config = new NotificationTopologyConfig();
 
@@ -66,6 +67,24 @@ class NotificationTopologyConfigTest {
                 .containsEntry("x-dead-letter-exchange", NotificationQueues.DEAD_LETTER_EXCHANGE)
                 .containsEntry("x-dead-letter-routing-key",
                         NotificationQueues.deadLetterOf(NotificationQueues.EVENTS));
+    }
+
+    @Test
+    void notificationTopology_aChannelQueue_expiresNewsButTheDispatchersInputDoesNot() {
+        Declarables topology = config.notificationTopology();
+
+        // A sender down since yesterday should not then deliver yesterday's news; the in-app
+        // record is already written, so letting the message go loses nothing.
+        assertThat(queue(topology, NotificationQueues.TRANSACTIONAL_EMAIL).getArguments())
+                .containsEntry("x-message-ttl", TWELVE_HOURS_IN_MILLIS);
+        assertThat(queue(topology, NotificationQueues.ACCOUNT_EMAIL).getArguments())
+                .containsEntry("x-message-ttl", TWELVE_HOURS_IN_MILLIS);
+        assertThat(queue(topology, NotificationQueues.PUSH).getArguments())
+                .containsEntry("x-message-ttl", TWELVE_HOURS_IN_MILLIS);
+        // The dispatcher's input is work to do, not news to deliver: expiring it would throw
+        // away a notification before anything had decided who it was even for.
+        assertThat(queue(topology, NotificationQueues.EVENTS).getArguments())
+                .doesNotContainKey("x-message-ttl");
     }
 
     @Test

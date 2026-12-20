@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -313,12 +314,17 @@ class NotificationDispatcherTest {
     }
 
     @Test
-    void dispatch_accountNoticeForAnUnknownUser_dropsTheMessage() {
+    void dispatch_accountNoticeForAnUnknownUser_failsSoTheMessageIsRetried() {
         when(userRepository.findByUid("usr-gone")).thenReturn(Optional.empty());
 
-        notificationDispatcher.dispatch(AccountNotificationMessage.of(
+        // Thrown rather than dropped: an essential notice is published from inside the producer's
+        // transaction, so the usual reason the subject is missing is that the commit has not landed
+        // yet. Acking here lost a verification code in silence while the request answered 200.
+        assertThatThrownBy(() -> notificationDispatcher.dispatch(AccountNotificationMessage.of(
                 NotificationEvent.PASSWORD_CHANGED, "usr-gone",
-                NotificationContext.builder().build(), null));
+                NotificationContext.builder().build(), null)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("PASSWORD_CHANGED");
 
         verify(notificationRecorder, never()).record(anyList(), any(), any());
         verify(channelHandoff, never()).handOff(any(AccountEmailMessage.class));

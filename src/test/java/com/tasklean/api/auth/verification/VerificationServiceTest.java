@@ -5,11 +5,10 @@ import com.tasklean.api.auth.jwt.JwtService;
 import com.tasklean.api.auth.refresh.RefreshTokenService;
 import com.tasklean.api.auth.verification.dto.ResendVerificationRequest;
 import com.tasklean.api.auth.verification.dto.VerifyEmailRequest;
-import com.tasklean.api.common.email.Delivery;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -44,10 +43,7 @@ class VerificationServiceTest {
     private UserRepository userRepository;
 
     @Mock
-    private EmailService emailService;
-
-    @Spy
-    private EmailTemplates emailTemplates = new EmailTemplates("http://localhost:3000");
+    private NotificationHandoff notificationHandoff;
 
     @Mock
     private JwtService jwtService;
@@ -81,7 +77,8 @@ class VerificationServiceTest {
     void createAndSendVerification_generatesCodeAndSendsEmail() {
         User user = buildUnverifiedUser();
 
-        verificationService.createAndSendVerification(user, Delivery.ESSENTIAL);
+        verificationService.createAndSendVerification(user,
+                NotificationEvent.VERIFICATION_CODE_SENT);
 
         verify(verificationRepository).deleteByUserIdUser(1L);
 
@@ -94,8 +91,12 @@ class VerificationServiceTest {
         assertThat(saved.getExpiresAt()).isAfter(LocalDateTime.now(ZoneOffset.UTC));
         assertThat(saved.getUser()).isEqualTo(user);
 
-        verify(emailService).send("test@example.com",
-                emailTemplates.verificationCode("test@example.com", saved.getCode(), Delivery.ESSENTIAL));
+        // The event carries the policy now, so naming it is naming the policy: registration
+        // cannot succeed without the code, and VERIFICATION_CODE_SENT is the one that fails
+        // the request.
+        verify(notificationHandoff).raiseAccountNotification(
+                eq(NotificationEvent.VERIFICATION_CODE_SENT), eq("usr-test-123"), any(),
+                eq(saved.getCode()));
     }
 
     // --- verifyEmail ---
@@ -128,7 +129,7 @@ class VerificationServiceTest {
         verify(userRepository).save(user);
         verify(verificationRepository).deleteByUserIdUser(1L);
         verify(auditLogService).recordAccountEvent(eq(1L), eq(AuditAction.EMAIL_VERIFIED), anyString());
-        verify(emailService).send("test@example.com", emailTemplates.welcome());
+        verify(notificationHandoff).raiseAccountNotification(NotificationEvent.WELCOME, "usr-test-123");
     }
 
     @Test
@@ -147,7 +148,7 @@ class VerificationServiceTest {
                 .isInstanceOf(BadCredentialsException.class)
                 .hasMessageContaining("Invalid email or code");
         // No welcome for an account that is not verified after all.
-        verify(emailService, never()).send(any(), any());
+        verify(notificationHandoff, never()).raiseAccountNotification(any(), any());
     }
 
     @Test
@@ -192,10 +193,12 @@ class VerificationServiceTest {
 
         verify(verificationRepository).deleteByUserIdUser(1L);
         verify(verificationRepository).save(any(EmailVerification.class));
-        // The code is random, so assert the policy rather than the whole record: a resend has
-        // to stay advisory to match the silent no-op an unknown address gets.
-        verify(emailService).send(eq("test@example.com"),
-                argThat(content -> content.delivery() == Delivery.ADVISORY));
+        // The code is random, so assert the event rather than the whole message: a resend has
+        // to stay advisory to match the silent no-op an unknown address gets, and after the
+        // cutover the event name is where that policy lives.
+        verify(notificationHandoff).raiseAccountNotification(
+                eq(NotificationEvent.VERIFICATION_CODE_RESENT), eq("usr-test-123"), any(),
+                anyString());
     }
 
     @Test
@@ -210,7 +213,7 @@ class VerificationServiceTest {
         verificationService.resendVerification(request);
 
         verify(verificationRepository, never()).save(any());
-        verify(emailService, never()).send(any(), any());
+        verify(notificationHandoff, never()).raiseAccountNotification(any(), any());
     }
 
     @Test
@@ -223,6 +226,6 @@ class VerificationServiceTest {
         verificationService.resendVerification(request);
 
         verify(verificationRepository, never()).save(any());
-        verify(emailService, never()).send(any(), any());
+        verify(notificationHandoff, never()).raiseAccountNotification(any(), any());
     }
 }

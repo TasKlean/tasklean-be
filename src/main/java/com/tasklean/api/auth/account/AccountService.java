@@ -13,14 +13,14 @@ import com.tasklean.api.auth.refresh.RefreshTokenService;
 import com.tasklean.api.auth.twofactor.TwoFactorService;
 import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.ErrorMessages;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.common.exception.AuthFailureException;
 import com.tasklean.api.common.exception.BusinessRuleException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.groupmember.MembershipClosure;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.upload.UploadService;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
@@ -49,8 +49,7 @@ public class AccountService {
     private final RefreshTokenService refreshTokenService;
     private final SessionRotator sessionRotator;
     private final GoogleOAuthService googleOAuthService;
-    private final EmailService emailService;
-    private final EmailTemplates emailTemplates;
+    private final NotificationHandoff notificationHandoff;
     private final AuditLogService auditLogService;
     private final TwoFactorService twoFactorService;
     private final UploadService uploadService;
@@ -84,7 +83,7 @@ public class AccountService {
         userRepository.save(user);
         AuthResponse response = sessionRotator.rotateCurrentSession(user);
 
-        emailService.send(user.getEmail(), emailTemplates.passwordChanged());
+        notificationHandoff.raiseAccountNotification(NotificationEvent.PASSWORD_CHANGED, user.getUid());
         auditLogService.recordAccountEvent(userId, AuditAction.PASSWORD_CHANGED, "Password changed");
         log.info("Password changed: uid={}", user.getUid());
         return response;
@@ -115,7 +114,7 @@ public class AccountService {
         userRepository.save(user);
         AuthResponse response = sessionRotator.rotateCurrentSession(user);
 
-        emailService.send(user.getEmail(), emailTemplates.passwordSet());
+        notificationHandoff.raiseAccountNotification(NotificationEvent.PASSWORD_SET, user.getUid());
         auditLogService.recordAccountEvent(userId, AuditAction.PASSWORD_SET, "Password set");
         log.info("Password set: uid={}", user.getUid());
         return response;
@@ -166,7 +165,7 @@ public class AccountService {
         user.setGoogleSub(identity.subject());
         userRepository.save(user);
 
-        emailService.send(user.getEmail(), emailTemplates.googleLinked());
+        notificationHandoff.raiseAccountNotification(NotificationEvent.GOOGLE_LINKED, user.getUid());
         auditLogService.recordAccountEvent(userId, AuditAction.GOOGLE_LINKED, "Google account linked");
         log.info("Google account linked: uid={}", user.getUid());
         return connectionsOf(user);
@@ -194,7 +193,7 @@ public class AccountService {
         user.setGoogleSub(null);
         userRepository.save(user);
 
-        emailService.send(user.getEmail(), emailTemplates.googleUnlinked());
+        notificationHandoff.raiseAccountNotification(NotificationEvent.GOOGLE_UNLINKED, user.getUid());
         auditLogService.recordAccountEvent(userId, AuditAction.GOOGLE_UNLINKED, "Google account unlinked");
         log.info("Google account unlinked: uid={}", user.getUid());
         return connectionsOf(user);
@@ -236,7 +235,7 @@ public class AccountService {
         membershipClosure.closeFor(user, userId);
         refreshTokenService.revokeAllUserTokens(user);
 
-        emailService.send(user.getEmail(), emailTemplates.accountDeactivated());
+        notificationHandoff.raiseAccountNotification(NotificationEvent.ACCOUNT_DEACTIVATED, user.getUid());
         auditLogService.recordAccountEvent(userId, AuditAction.ACCOUNT_DELETED, "Account deactivated");
         log.info("Account deactivated: uid={}", user.getUid());
     }

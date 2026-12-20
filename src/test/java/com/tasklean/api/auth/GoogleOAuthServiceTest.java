@@ -7,11 +7,11 @@ import com.tasklean.api.auth.dto.GoogleAuthRequest;
 import com.tasklean.api.auth.jwt.JwtService;
 import com.tasklean.api.auth.refresh.RefreshTokenService;
 import com.tasklean.api.auth.twofactor.TwoFactorChallengeService;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.common.validation.FieldLimits;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -58,10 +58,7 @@ class GoogleOAuthServiceTest {
     private TwoFactorChallengeService twoFactorChallengeService;
 
     @Mock
-    private EmailService emailService;
-
-    @Spy
-    private EmailTemplates emailTemplates = new EmailTemplates("http://localhost:3000");
+    private NotificationHandoff notificationHandoff;
 
     @InjectMocks
     private GoogleOAuthService googleOAuthService;
@@ -167,7 +164,8 @@ class GoogleOAuthServiceTest {
 
         // Registering through Google skips verifyEmail, so without this the only email a new
         // Google account ever gets is the new-sign-in alert.
-        verify(emailService).send("jane@example.com", emailTemplates.welcome());
+        verify(notificationHandoff).raiseAccountNotification(eq(NotificationEvent.WELCOME),
+                anyString());
     }
 
     // --- Provider values that outgrow their columns ---
@@ -323,7 +321,7 @@ class GoogleOAuthServiceTest {
 
         // The welcome belongs to registration, not to the address becoming verified: linking adds
         // a sign-in method to an account that already existed.
-        verify(emailService, never()).send(any(), any());
+        verify(notificationHandoff, never()).raiseAccountNotification(any(), any());
     }
 
     // --- Rejections ---

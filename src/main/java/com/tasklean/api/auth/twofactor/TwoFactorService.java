@@ -9,15 +9,15 @@ import com.tasklean.api.auth.twofactor.provider.TwoFactorVerification;
 import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.ErrorMessages;
 import com.tasklean.api.common.SecretCipher;
-import com.tasklean.api.config.EncryptionConfig;
 import com.tasklean.api.common.SecureTokens;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.common.exception.AuthFailureException;
 import com.tasklean.api.common.exception.BusinessRuleException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
+import com.tasklean.api.config.EncryptionConfig;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -61,8 +61,7 @@ public class TwoFactorService {
     private final SecretCipher secretCipher;
     private final PasswordEncoder passwordEncoder;
     private final SessionRotator sessionRotator;
-    private final EmailService emailService;
-    private final EmailTemplates emailTemplates;
+    private final NotificationHandoff notificationHandoff;
     private final AuditLogService auditLogService;
     private final Clock clock;
 
@@ -161,7 +160,7 @@ public class TwoFactorService {
         List<String> recoveryCodes = replaceRecoveryCodes(user);
         AuthResponse session = sessionRotator.rotateCurrentSession(user);
 
-        emailService.send(user.getEmail(), emailTemplates.twoFactorEnabled());
+        notificationHandoff.raiseAccountNotification(NotificationEvent.TWO_FACTOR_ENABLED, user.getUid());
         auditLogService.recordAccountEvent(userId, AuditAction.TWO_FACTOR_ENABLED, "Two-factor authentication enabled");
         log.info("Two-factor enabled: uid={}", user.getUid());
         return new TwoFactorEnableResponse(recoveryCodes, session.getToken(), session.getRefreshToken());
@@ -191,7 +190,7 @@ public class TwoFactorService {
         userTwoFactorRepository.delete(factor);
         AuthResponse session = sessionRotator.rotateCurrentSession(user);
 
-        emailService.send(user.getEmail(), emailTemplates.twoFactorDisabled());
+        notificationHandoff.raiseAccountNotification(NotificationEvent.TWO_FACTOR_DISABLED, user.getUid());
         auditLogService.recordAccountEvent(userId, AuditAction.TWO_FACTOR_DISABLED, "Two-factor authentication disabled");
         log.info("Two-factor disabled: uid={}", user.getUid());
         return session;
@@ -217,7 +216,7 @@ public class TwoFactorService {
 
         List<String> recoveryCodes = replaceRecoveryCodes(user);
 
-        emailService.send(user.getEmail(), emailTemplates.recoveryCodesRegenerated());
+        notificationHandoff.raiseAccountNotification(NotificationEvent.RECOVERY_CODES_REGENERATED, user.getUid());
         auditLogService.recordAccountEvent(userId, AuditAction.RECOVERY_CODES_REGENERATED, "Recovery codes regenerated");
         log.info("Recovery codes regenerated: uid={}", user.getUid());
         return new RecoveryCodesResponse(recoveryCodes);

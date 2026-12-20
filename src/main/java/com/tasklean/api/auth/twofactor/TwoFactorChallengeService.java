@@ -7,11 +7,11 @@ import com.tasklean.api.auth.twofactor.dto.TwoFactorVerifyRequest;
 import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.ErrorMessages;
 import com.tasklean.api.common.SecureTokens;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.common.exception.AuthFailureException;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.user.User;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,8 +46,7 @@ public class TwoFactorChallengeService {
     private final JwtService jwtService;
     private final RefreshTokenService refreshTokenService;
     private final AuditLogService auditLogService;
-    private final EmailService emailService;
-    private final EmailTemplates emailTemplates;
+    private final NotificationHandoff notificationHandoff;
     private final Clock clock;
 
     /**
@@ -134,7 +133,7 @@ public class TwoFactorChallengeService {
         // Signing in without the authenticator app is the weakest two-factor path, so the owner is
         // told even though the sign-in succeeded.
         if (outcome == TwoFactorCodeOutcome.RECOVERY) {
-            emailService.send(user.getEmail(), emailTemplates.recoveryCodeUsed());
+            notificationHandoff.raiseAccountNotification(NotificationEvent.RECOVERY_CODE_USED, user.getUid());
         }
         String token = jwtService.generateToken(user);
         String refreshToken = refreshTokenService.createRefreshToken(user);

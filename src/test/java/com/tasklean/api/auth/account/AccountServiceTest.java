@@ -8,16 +8,16 @@ import com.tasklean.api.auth.dto.AuthResponse;
 import com.tasklean.api.auth.dto.GoogleAuthRequest;
 import com.tasklean.api.auth.refresh.RefreshTokenService;
 import com.tasklean.api.auth.twofactor.TwoFactorService;
-import com.tasklean.api.common.email.EmailService;
-import com.tasklean.api.common.email.EmailTemplates;
 import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.exception.AuthFailureException;
 import com.tasklean.api.common.exception.BusinessRuleException;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
-import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.groupmember.MembershipClosure;
+import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.upload.UploadService;
+import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -55,13 +55,11 @@ class AccountServiceTest {
     @Mock
     private TwoFactorService twoFactorService;
     @Mock
-    private EmailService emailService;
+    private NotificationHandoff notificationHandoff;
     @Mock
     private UploadService uploadService;
     @Mock
     private MembershipClosure membershipClosure;
-    @Spy
-    private EmailTemplates emailTemplates = new EmailTemplates("http://localhost:3000");
     @InjectMocks
     private AccountService accountService;
 
@@ -89,7 +87,7 @@ class AccountServiceTest {
         assertThat(response.getRefreshToken()).isEqualTo("refresh");
         assertThat(user.getPasswordHash()).isEqualTo("$new");
         verify(sessionRotator).rotateCurrentSession(user);
-        verify(emailService).send("bob@example.com", emailTemplates.passwordChanged());
+        verify(notificationHandoff).raiseAccountNotification(NotificationEvent.PASSWORD_CHANGED, "usr-1");
         verify(auditLogService).recordAccountEvent(eq(USER_ID), eq(AuditAction.PASSWORD_CHANGED), anyString());
     }
 
@@ -147,7 +145,7 @@ class AccountServiceTest {
         // A stolen session plus a known password must not be enough to take the account over.
         assertThat(user.getPasswordHash()).isEqualTo("$old");
         verify(sessionRotator, never()).rotateCurrentSession(any());
-        verify(emailService, never()).send(any(), any());
+        verify(notificationHandoff, never()).raiseAccountNotification(any(), any());
     }
 
     // --- setPassword ---
@@ -164,7 +162,7 @@ class AccountServiceTest {
         assertThat(response.getRefreshToken()).isEqualTo("refresh");
         assertThat(user.getPasswordHash()).isEqualTo("$new");
         verify(sessionRotator).rotateCurrentSession(user);
-        verify(emailService).send("bob@example.com", emailTemplates.passwordSet());
+        verify(notificationHandoff).raiseAccountNotification(NotificationEvent.PASSWORD_SET, "usr-1");
         verify(auditLogService).recordAccountEvent(eq(USER_ID), eq(AuditAction.PASSWORD_SET), anyString());
     }
 
@@ -232,7 +230,7 @@ class AccountServiceTest {
 
         assertThat(user.getGoogleSub()).isEqualTo("sub-new");
         assertThat(response.googleLinked()).isTrue();
-        verify(emailService).send("bob@example.com", emailTemplates.googleLinked());
+        verify(notificationHandoff).raiseAccountNotification(NotificationEvent.GOOGLE_LINKED, "usr-1");
         verify(auditLogService).recordAccountEvent(eq(USER_ID), eq(AuditAction.GOOGLE_LINKED), anyString());
     }
 
@@ -283,7 +281,7 @@ class AccountServiceTest {
 
         assertThat(user.getGoogleSub()).isNull();
         assertThat(response.googleLinked()).isFalse();
-        verify(emailService).send("bob@example.com", emailTemplates.googleUnlinked());
+        verify(notificationHandoff).raiseAccountNotification(NotificationEvent.GOOGLE_UNLINKED, "usr-1");
         verify(auditLogService).recordAccountEvent(eq(USER_ID), eq(AuditAction.GOOGLE_UNLINKED), anyString());
     }
 
@@ -316,7 +314,7 @@ class AccountServiceTest {
 
         assertThat(user.getIsActive()).isFalse();
         verify(refreshTokenService).revokeAllUserTokens(user);
-        verify(emailService).send("bob@example.com", emailTemplates.accountDeactivated());
+        verify(notificationHandoff).raiseAccountNotification(NotificationEvent.ACCOUNT_DEACTIVATED, "usr-1");
         verify(auditLogService).recordAccountEvent(eq(USER_ID), eq(AuditAction.ACCOUNT_DELETED), anyString());
     }
 

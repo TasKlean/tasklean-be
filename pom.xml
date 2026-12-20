@@ -85,11 +85,6 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
-		<!-- SMTP transport behind EmailService; Mailpit in dev, a real provider in prod. -->
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-mail</artifactId>
-		</dependency>
 		<!-- RabbitMQ behind the notification publisher port, so producing a notification is
 		     decoupled from delivering it. The AMQP 0.9.1 starter, not starter-amqp: publisher
 		     returns for an unroutable message exist only on that protocol. -->
