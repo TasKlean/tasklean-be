@@ -31,6 +31,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The register of the notification wire format. {@code docs/notification-messages.schema.json} is
  * the one truth the notification service generates its types from, so a record that drifts from it
  * has to fail the build here rather than a consumer at three in the morning.
+ *
+ * <p>Only the sealed shapes are here. The rich records the dispatcher passes around never touch
+ * JSON, so holding them to a schema would assert something that cannot happen; a payload is
+ * validated <em>before</em> it is encrypted, with no key involved, which is the same thing the
+ * sender's own contract test does from the other side.
  */
 class NotificationMessageContractTest {
 
@@ -39,6 +44,11 @@ class NotificationMessageContractTest {
     // The converter's mapper, built the way NotificationTopologyConfig builds it: no modules, so a
     // type needing one would be written here and then be unreadable on the other side.
     private static final JsonMapper WIRE_MAPPER = JsonMapper.builder().build();
+
+    // Well-formed rather than real: the envelope's data is held to a length and an alphabet, and
+    // producing actual ciphertext here would test the cipher instead of the shape.
+    private static final String STAND_IN_CIPHERTEXT = java.util.Base64.getEncoder()
+            .encodeToString("twelve IV bytes, some ciphertext, and a tag".getBytes());
 
     private static final SchemaRegistry SCHEMAS =
             SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
@@ -51,17 +61,16 @@ class NotificationMessageContractTest {
         return Stream.of(
                 Arguments.of("notificationContext", populatedContext()),
                 Arguments.of("notificationRecipient", populatedRecipient()),
-                Arguments.of("notificationMessage", new NotificationMessage(
-                        "ntf-1", NotificationEvent.TASK_ASSIGNED, populatedContext())),
-                Arguments.of("accountNotificationMessage", new AccountNotificationMessage(
-                        "ntf-2", NotificationEvent.PASSWORD_RESET_LINK, "usr-1",
-                        populatedContext(), "Y2lwaGVydGV4dA==")),
-                Arguments.of("channelMessage", new ChannelMessage(
-                        "ntf-3", NotificationEvent.ROUND_COMPLETED, populatedRecipient(),
-                        populatedContext())),
-                Arguments.of("accountEmailMessage", new AccountEmailMessage(
-                        "ntf-4", NotificationEvent.NEW_DEVICE_SIGN_IN, populatedRecipient(),
-                        populatedContext(), "Y2lwaGVydGV4dA==")));
+                Arguments.of("sealedEnvelope", new SealedMessage(
+                        "ntf-1", NotificationEvent.TASK_ASSIGNED, STAND_IN_CIPHERTEXT)),
+                Arguments.of("notificationPayload",
+                        new NotificationPayload(populatedContext())),
+                Arguments.of("accountNotificationPayload", new AccountNotificationPayload(
+                        "usr-1", populatedContext(), "482915")),
+                Arguments.of("channelPayload",
+                        new ChannelPayload(populatedRecipient(), populatedContext())),
+                Arguments.of("accountEmailPayload", new AccountEmailPayload(
+                        populatedRecipient(), populatedContext(), "482915")));
     }
 
     @ParameterizedTest(name = "{0}")

@@ -1,18 +1,23 @@
 package com.tasklean.api.config;
 
+import com.tasklean.api.common.SecretCipher;
 import com.tasklean.api.domain.notification.catalog.NotificationContext;
 import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 import com.tasklean.api.domain.notification.dispatch.NotificationMessage;
 import com.tasklean.api.domain.notification.dispatch.NotificationQueues;
+import com.tasklean.api.domain.notification.dispatch.NotificationWire;
+import com.tasklean.api.domain.notification.dispatch.SealedMessage;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.Message;
+import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.support.converter.MessageConverter;
 
 import java.time.LocalDateTime;
+import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 
@@ -21,7 +26,13 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 class NotificationTopologyConfigTest {
 
+    private static final int SEVEN_DAYS_IN_MILLIS = 7 * 24 * 60 * 60 * 1000;
+
     private final NotificationTopologyConfig config = new NotificationTopologyConfig();
+
+    private final NotificationWire wire = new NotificationWire(new SecretCipher(
+            Base64.getEncoder().encodeToString("a-test-key-exactly-32-bytes-long".getBytes()),
+            "TEST_KEY"));
 
     @Test
     void notificationTopology_everyQueue_isDurableAndHasItsOwnDeadLetterQueue() {
@@ -58,6 +69,43 @@ class NotificationTopologyConfigTest {
     }
 
     @Test
+    void notificationTopology_everyDeadLetterQueue_isBoundedAndDropsItsOldestFirst() {
+        Declarables topology = config.notificationTopology();
+
+        // Nothing consumes a dead-letter queue, so unbounded it keeps a parked message for ever -
+        // and a parked message is the one most likely to be carrying a credential.
+        assertThat(deadLetterQueues(topology)).allSatisfy(queue -> assertThat(queue.getArguments())
+                .as("%s must be bounded", queue.getName())
+                .containsEntry("x-message-ttl", SEVEN_DAYS_IN_MILLIS)
+                // Dropping the oldest, so a flood of stale failures cannot stop a fresh one
+                // parking - which is the one anybody is going to look at.
+                .containsEntry("x-overflow", "drop-head"));
+    }
+
+    @Test
+    void notificationTopology_theDispatchersDeadLetterQueue_isCappedHigherThanAChannels() {
+        Declarables topology = config.notificationTopology();
+
+        // Everything passes through notification.events first, so a failure there parks every
+        // notification in the system while a channel failure parks only that channel's share.
+        assertThat(queue(topology, NotificationQueues.deadLetterOf(NotificationQueues.EVENTS))
+                .getArguments()).containsEntry("x-max-length", 20_000L);
+        assertThat(queue(topology, NotificationQueues.deadLetterOf(NotificationQueues.PUSH))
+                .getArguments()).containsEntry("x-max-length", 5_000L);
+    }
+
+    @Test
+    void notificationTopology_noDeadLetterQueue_deadLettersAnywhereItself() {
+        Declarables topology = config.notificationTopology();
+
+        // With a TTL, one that dead-lettered would park its own expiries back into itself, for
+        // ever. An expired message is simply gone, which is the point of bounding it.
+        assertThat(deadLetterQueues(topology)).allSatisfy(queue -> assertThat(queue.getArguments())
+                .as("%s must not dead-letter", queue.getName())
+                .doesNotContainKey("x-dead-letter-exchange"));
+    }
+
+    @Test
     void notificationTopology_everyExchangeAndBinding_isDeclared() {
         Declarables topology = config.notificationTopology();
 
@@ -70,7 +118,7 @@ class NotificationTopologyConfigTest {
     }
 
     @Test
-    void notificationMessageConverter_aContextCarryingADate_survivesTheRoundTrip() {
+    void notificationMessageConverter_aSealedContextCarryingADate_survivesTheRoundTrip() {
         MessageConverter converter = config.notificationMessageConverter();
         NotificationMessage original = NotificationMessage.of(NotificationEvent.TASK_DUE_SOON,
                 NotificationContext.builder()
@@ -80,10 +128,23 @@ class NotificationTopologyConfigTest {
                         .stakeMemberUids(Set.of("gm-1"))
                         .build());
 
-        // Why the converter is pinned: jackson-datatype-jsr310 is not on the classpath, so the
-        // Jackson 2 one writes a date and then cannot read it back, once it is already on a queue.
-        Message wire = converter.toMessage(original, new org.springframework.amqp.core.MessageProperties());
-        assertThatCode(() -> converter.fromMessage(wire)).doesNotThrowAnyException();
-        assertThat(converter.fromMessage(wire)).isEqualTo(original);
+        // Both halves at once, because separately each looks fine: the envelope has to survive a
+        // converter whose trusted packages name exactly one class, and the date inside it has to
+        // survive a mapper with no modules registered. jackson-datatype-jsr310 is not on the
+        // classpath, so the wrong one writes the date and then cannot read it back - once it is
+        // already on a queue.
+        Message onTheWire = converter.toMessage(wire.seal(original), new MessageProperties());
+        assertThatCode(() -> converter.fromMessage(onTheWire)).doesNotThrowAnyException();
+        assertThat(wire.open((SealedMessage) converter.fromMessage(onTheWire))).isEqualTo(original);
+    }
+
+    private Queue queue(Declarables topology, String name) {
+        return topology.getDeclarablesByType(Queue.class).stream()
+                .filter(q -> q.getName().equals(name)).findFirst().orElseThrow();
+    }
+
+    private List<Queue> deadLetterQueues(Declarables topology) {
+        return topology.getDeclarablesByType(Queue.class).stream()
+                .filter(q -> q.getName().endsWith(NotificationQueues.DLQ_SUFFIX)).toList();
     }
 }

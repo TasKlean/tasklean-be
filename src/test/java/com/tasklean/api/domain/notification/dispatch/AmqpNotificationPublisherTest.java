@@ -1,6 +1,7 @@
 package com.tasklean.api.domain.notification.dispatch;
 
 import com.tasklean.api.common.ErrorMessages;
+import com.tasklean.api.common.SecretCipher;
 import com.tasklean.api.common.exception.NotificationHandoffException;
 import com.tasklean.api.domain.notification.catalog.NotificationContext;
 import com.tasklean.api.domain.notification.catalog.NotificationEvent;
@@ -18,6 +19,7 @@ import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 import java.time.Duration;
+import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -34,11 +36,17 @@ class AmqpNotificationPublisherTest {
     @Mock
     private RabbitTemplate rabbitTemplate;
 
+    // Real, not mocked: what reaches the template has to be the sealed envelope, and a mock would
+    // prove only that something was passed along.
+    private final NotificationWire wire = new NotificationWire(new SecretCipher(
+            Base64.getEncoder().encodeToString("a-test-key-exactly-32-bytes-long".getBytes()),
+            "TEST_KEY"));
+
     private AmqpNotificationPublisher publisher;
 
     @BeforeEach
     void setUp() {
-        publisher = new AmqpNotificationPublisher(rabbitTemplate, Duration.ofMillis(200));
+        publisher = new AmqpNotificationPublisher(rabbitTemplate, wire, Duration.ofMillis(200));
     }
 
     @Test
@@ -48,8 +56,20 @@ class AmqpNotificationPublisherTest {
         // No correlation means nothing to wait on: the request has already committed and a lost
         // notification is cheaper than holding the response open for the broker.
         verify(rabbitTemplate).convertAndSend(eq(NotificationQueues.EXCHANGE),
-                eq(NotificationQueues.EVENTS), any(NotificationMessage.class),
+                eq(NotificationQueues.EVENTS), any(SealedMessage.class),
                 any(MessagePostProcessor.class), eq(null));
+    }
+
+    @Test
+    void publish_anyEvent_putsASealedEnvelopeOnTheWire() {
+        publisher.publish(message(NotificationEvent.TASK_ASSIGNED));
+
+        ArgumentCaptor<SealedMessage> captor = ArgumentCaptor.forClass(SealedMessage.class);
+        verify(rabbitTemplate).convertAndSend(any(String.class), any(String.class),
+                captor.capture(), any(MessagePostProcessor.class), eq(null));
+        // The adapter is the boundary: above it nothing knows the wire is encrypted, below it
+        // nothing readable leaves.
+        assertThat(captor.getValue().data()).doesNotContain("Flat", "Alice", "Bins", "grp-1");
     }
 
     @Test
@@ -102,7 +122,7 @@ class AmqpNotificationPublisherTest {
         ArgumentCaptor<MessagePostProcessor> captor =
                 ArgumentCaptor.forClass(MessagePostProcessor.class);
         verify(rabbitTemplate).convertAndSend(any(String.class), any(String.class),
-                any(NotificationMessage.class), captor.capture(), eq(null));
+                any(SealedMessage.class), captor.capture(), eq(null));
         org.springframework.amqp.core.Message outbound =
                 new org.springframework.amqp.core.Message(new byte[0], new MessageProperties());
         captor.getValue().postProcessMessage(outbound);
@@ -119,12 +139,12 @@ class AmqpNotificationPublisherTest {
         doAnswer(invocation -> {
             throw new org.springframework.amqp.AmqpException("broker down");
         }).when(rabbitTemplate).convertAndSend(any(String.class), any(String.class),
-                any(NotificationMessage.class), any(MessagePostProcessor.class), eq(null));
+                any(SealedMessage.class), any(MessagePostProcessor.class), eq(null));
 
         assertThatThrownBy(() -> publisher.publish(message(NotificationEvent.TASK_ASSIGNED)))
                 .isInstanceOf(org.springframework.amqp.AmqpException.class);
         verify(rabbitTemplate, never()).convertAndSend(any(String.class), any(String.class),
-                any(NotificationMessage.class), any(MessagePostProcessor.class),
+                any(SealedMessage.class), any(MessagePostProcessor.class),
                 any(CorrelationData.class));
     }
 
@@ -135,7 +155,7 @@ class AmqpNotificationPublisherTest {
             correlation.getFuture().complete(new CorrelationData.Confirm(ack, reason));
             return null;
         }).when(rabbitTemplate).convertAndSend(any(String.class), any(String.class),
-                any(NotificationMessage.class), any(MessagePostProcessor.class),
+                any(SealedMessage.class), any(MessagePostProcessor.class),
                 any(CorrelationData.class));
     }
 

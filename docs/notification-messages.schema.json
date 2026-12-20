@@ -2,12 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://tasklean.app/schemas/notification-messages.json",
   "title": "TasKlean notification messages",
-  "description": "The wire format of every message on the notification broker, and the one truth both sides read: this repository asserts its own records against it, the notification service generates its types from it. Two hops. Hop 1 is a producer handing a raised event to the dispatcher on notification.events; both ends are this repository, but a durable queue outlives a deploy, so the shape is still a contract. Hop 2 is the dispatcher handing one resolved notification to one sender, one shape per queue. A hop-2 message is self-sufficient by design: a sender needs no database, which is what lets it live in another process. additionalProperties is false throughout because this says what a producer must emit; a reader is deliberately more tolerant than that, and ignores a key it does not know rather than failing on it.",
+  "description": "The wire format of every message on the notification broker, and the one truth both sides read: this repository asserts its own records against it, the notification service generates its types from it. Every message on every queue is a sealed envelope - id, event and an encrypted payload - so what a queue holds, and above all what a dead-letter queue holds indefinitely, is unreadable without the key. Two hops. Hop 1 is a producer handing a raised event to the dispatcher on notification.events; both ends are this repository, but a durable queue outlives a deploy and its dead-letter queue holds the same personal data as any other, so it is sealed too. Hop 2 is the dispatcher handing one resolved notification to one sender, one payload shape per queue. A hop-2 payload is self-sufficient by design: a sender needs no database, which is what lets it live in another process. additionalProperties is false throughout because this says what a producer must emit; a reader is deliberately more tolerant than that, and ignores a key it does not know rather than failing on it.",
   "$defs": {
     "appLocale": {
       "description": "The language to render in. Enumerated, unlike an event name: the set is closed, and a sender needs a template per value.",
       "type": "string",
-      "enum": ["EN", "DE", "SL"]
+      "enum": [
+        "EN",
+        "DE",
+        "SL"
+      ]
     },
     "notificationEvent": {
       "description": "What happened. Deliberately a plain string and not an enum: the catalog is data, so adding or retiring an event must touch no schema, no migration and no API shape. A reader that does not know a name leaves the notification unrendered rather than failing.",
@@ -24,92 +28,195 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "groupUid": { "type": "string", "description": "The group the event belongs to. Absent only on an account notice." },
-        "groupName": { "type": "string", "description": "The group's name as it read at the time." },
-        "actorMemberUid": { "type": "string", "description": "The membership of whoever caused it. Absent for a sweep and for a hand-back between rounds." },
-        "actorName": { "type": "string", "description": "That person's name as it read at the time." },
-        "taskUid": { "type": "string", "description": "The task it is about." },
-        "taskName": { "type": "string", "description": "The task's name as it read at the time." },
-        "dueDate": { "$ref": "#/$defs/localDateTime", "description": "The round's due instant." },
-        "recurrenceType": { "type": "string", "description": "How the task repeats, for copy that names the period." },
-        "targetMemberUid": { "type": "string", "description": "The membership the event happened to." },
-        "targetName": { "type": "string", "description": "That person's name as it read at the time." },
+        "groupUid": {
+          "type": "string",
+          "description": "The group the event belongs to. Absent only on an account notice."
+        },
+        "groupName": {
+          "type": "string",
+          "description": "The group's name as it read at the time."
+        },
+        "actorMemberUid": {
+          "type": "string",
+          "description": "The membership of whoever caused it. Absent for a sweep and for a hand-back between rounds."
+        },
+        "actorName": {
+          "type": "string",
+          "description": "That person's name as it read at the time."
+        },
+        "taskUid": {
+          "type": "string",
+          "description": "The task it is about."
+        },
+        "taskName": {
+          "type": "string",
+          "description": "The task's name as it read at the time."
+        },
+        "dueDate": {
+          "$ref": "#/$defs/localDateTime",
+          "description": "The round's due instant."
+        },
+        "recurrenceType": {
+          "type": "string",
+          "description": "How the task repeats, for copy that names the period."
+        },
+        "targetMemberUid": {
+          "type": "string",
+          "description": "The membership the event happened to."
+        },
+        "targetName": {
+          "type": "string",
+          "description": "That person's name as it read at the time."
+        },
         "stakeMemberUids": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "The memberships with a claim on the task."
         },
         "changedFields": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "Which fields an update moved, by their request-DTO names. Names only - a value is never carried here."
         },
-        "deviceName": { "type": "string", "description": "The device an account notice is about, as the sign-in reported it." },
-        "ipAddress": { "type": "string", "description": "The address that device signed in from. Kept, and shown only to the subject, exactly as the audit trail does it." }
+        "deviceName": {
+          "type": "string",
+          "description": "The device an account notice is about, as the sign-in reported it."
+        },
+        "ipAddress": {
+          "type": "string",
+          "description": "The address that device signed in from. Kept, and shown only to the subject, exactly as the audit trail does it."
+        }
       }
     },
     "notificationRecipient": {
       "description": "One person as a sender sees them: everything needed to deliver, and nothing that needs a database to resolve. The dispatcher resolves it, an address and a language both being a query.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["userUid", "email", "locale"],
+      "required": [
+        "userUid",
+        "email",
+        "locale"
+      ],
       "properties": {
-        "userUid": { "type": "string", "description": "The account, for tracing and for the devices a push goes to." },
-        "memberUid": { "type": "string", "description": "The membership the notification is about. Absent on an account notice, which belongs to no group." },
-        "email": { "type": "string", "description": "The address to send to." },
-        "locale": { "$ref": "#/$defs/appLocale" }
-      }
-    },
-    "notificationMessage": {
-      "description": "HOP 1, queue notification.events. One raised group event. The id is per occurrence, so a redelivery is recognisable: two assignments of the same task to the same person are otherwise identical.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "event", "context"],
-      "properties": {
-        "id": { "type": "string", "description": "This one occurrence." },
-        "event": { "$ref": "#/$defs/notificationEvent" },
-        "context": { "$ref": "#/$defs/notificationContext" }
-      }
-    },
-    "accountNotificationMessage": {
-      "description": "HOP 1, queue notification.events. One raised account notice. A type of its own rather than two more fields on notificationMessage, split by what may be kept: the context is the storable half, the secret never is. Because a group message has no field for a credential, a reset token cannot reach a stored row by mistake rather than by somebody remembering not to put it there.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "event", "userUid", "context"],
-      "properties": {
-        "id": { "type": "string", "description": "This one occurrence." },
-        "event": { "$ref": "#/$defs/notificationEvent" },
-        "userUid": { "type": "string", "description": "The account it is about, which is also its only recipient." },
-        "context": { "$ref": "#/$defs/notificationContext" },
-        "secret": {
+        "userUid": {
           "type": "string",
-          "description": "The verification code or reset token, AES-256-GCM under NOTIFICATION_ENC_KEY, Base64 of the 12-byte IV followed by ciphertext and the 16-byte GCM tag. Absent for the notices that interpolate nothing. Encrypted because the raw reset token exists nowhere else - the stored copy is hashed - so this message is its only plaintext home, and a dead-letter queue is readable in a management UI."
+          "description": "The account, for tracing and for the devices a push goes to."
+        },
+        "memberUid": {
+          "type": "string",
+          "description": "The membership the notification is about. Absent on an account notice, which belongs to no group."
+        },
+        "email": {
+          "type": "string",
+          "description": "The address to send to."
+        },
+        "locale": {
+          "$ref": "#/$defs/appLocale"
         }
       }
     },
-    "channelMessage": {
-      "description": "HOP 2, queues notification.email.transactional and notification.push. One group notification resolved for one person on one channel. The channel is the queue it arrived on, so it is not repeated in the body.",
+    "sealedEnvelope": {
+      "description": "Every message on every queue, and deliberately ONE definition rather than one per queue: the shape is identical and the queue is what distinguishes them, exactly as the queue already distinguishes the channel. Generate one type from this, not four. Which payload the data holds follows from the queue it arrived on - notification.events carries notificationPayload or accountNotificationPayload (tell them apart by the event's class, not by trying both); notification.email.transactional and notification.push carry channelPayload; notification.email.account carries accountEmailPayload.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "event", "recipient", "context"],
+      "required": [
+        "id",
+        "event",
+        "data"
+      ],
       "properties": {
-        "id": { "type": "string", "description": "The occurrence it came from, so one notification stays traceable from raise to send." },
-        "event": { "$ref": "#/$defs/notificationEvent" },
-        "recipient": { "$ref": "#/$defs/notificationRecipient" },
-        "context": { "$ref": "#/$defs/notificationContext" }
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "This one occurrence. Outside the envelope because every log line on both sides carries it, and because a replay tool has to select a message while holding no key."
+        },
+        "event": {
+          "$ref": "#/$defs/notificationEvent",
+          "description": "Outside the envelope for a stronger reason than id: a message whose payload will not decrypt must still be nameable. Inside, a wrong key would produce a dead-letter queue nobody can categorise."
+        },
+        "data": {
+          "type": "string",
+          "minLength": 40,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+          "description": "The payload, serialised and encrypted: AES-256-GCM under NOTIFICATION_ENC_KEY, Base64 of the 12-byte IV followed by the ciphertext and the 16-byte GCM tag, 128-bit tag, no AAD, UTF-8 plaintext, standard padded Base64. The same format and the same key a credential used to carry on its own, so neither side writes new crypto. minLength 40 because the IV and tag alone are 28 bytes, which is 40 Base64 characters - anything shorter cannot be a sealed payload, not even an empty one."
+        }
       }
     },
-    "accountEmailMessage": {
-      "description": "HOP 2, queue notification.email.account. One account notice resolved for its subject. Separate from channelMessage because only this one carries a credential, and only this queue is read by something holding the key to decrypt it.",
+    "notificationPayload": {
+      "description": "HOP 1, queue notification.events, for an event whose class is not ACCOUNT. One raised group event. A one-key object, which is the price of a uniform envelope - the context is the part worth sealing, and id and event live outside it.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "event", "recipient", "context"],
+      "required": [
+        "context"
+      ],
       "properties": {
-        "id": { "type": "string", "description": "The occurrence it came from." },
-        "event": { "$ref": "#/$defs/notificationEvent" },
-        "recipient": { "$ref": "#/$defs/notificationRecipient" },
-        "context": { "$ref": "#/$defs/notificationContext" },
-        "secret": { "type": "string", "description": "As accountNotificationMessage.secret, still encrypted. The sender decrypts it to render the template." }
+        "context": {
+          "$ref": "#/$defs/notificationContext"
+        }
+      }
+    },
+    "accountNotificationPayload": {
+      "description": "HOP 1, queue notification.events, for an event whose class is ACCOUNT. One raised account notice. A shape of its own rather than two more keys on notificationPayload, split by what may be kept: the context is the storable half and becomes the in-app record, the secret never is. Because a group payload has no field for a credential, a reset token cannot reach a stored row by mistake rather than by somebody remembering not to put it there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "userUid",
+        "context"
+      ],
+      "properties": {
+        "userUid": {
+          "type": "string",
+          "description": "The account it is about, which is also its only recipient."
+        },
+        "context": {
+          "$ref": "#/$defs/notificationContext"
+        },
+        "secret": {
+          "type": "string",
+          "description": "The verification code or reset token, in the clear. Plaintext on purpose: the envelope around it is encrypted, so one lock per hop and never a lock inside a lock - which is also what keeps a sender from needing to know which events carry one. Absent for the notices that interpolate nothing."
+        }
+      }
+    },
+    "channelPayload": {
+      "description": "HOP 2, queues notification.email.transactional and notification.push. One group notification resolved for one person on one channel. The channel is the queue it arrived on, so it is not repeated here.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recipient",
+        "context"
+      ],
+      "properties": {
+        "recipient": {
+          "$ref": "#/$defs/notificationRecipient"
+        },
+        "context": {
+          "$ref": "#/$defs/notificationContext"
+        }
+      }
+    },
+    "accountEmailPayload": {
+      "description": "HOP 2, queue notification.email.account. One account notice resolved for its subject. Separate from channelPayload because only this one carries a credential.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recipient",
+        "context"
+      ],
+      "properties": {
+        "recipient": {
+          "$ref": "#/$defs/notificationRecipient"
+        },
+        "context": {
+          "$ref": "#/$defs/notificationContext"
+        },
+        "secret": {
+          "type": "string",
+          "description": "The verification code or reset token, in the clear. Plaintext on purpose: the envelope around it is encrypted, so one lock per hop and never a lock inside a lock - which is also what keeps a sender from needing to know which events carry one. Absent for the notices that interpolate nothing."
+        }
       }
     }
   }

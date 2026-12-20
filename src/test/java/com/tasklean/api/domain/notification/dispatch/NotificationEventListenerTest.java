@@ -1,12 +1,14 @@
 package com.tasklean.api.domain.notification.dispatch;
 
+import com.tasklean.api.common.SecretCipher;
 import com.tasklean.api.domain.notification.catalog.NotificationContext;
 import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -19,16 +21,36 @@ class NotificationEventListenerTest {
     @Mock
     private NotificationDispatcher notificationDispatcher;
 
-    @InjectMocks
-    private NotificationEventListener notificationEventListener;
+    // Real, so what the dispatcher receives is what a producer actually sealed rather than whatever
+    // a mock was told to return.
+    private final NotificationWire notificationWire = new NotificationWire(new SecretCipher(
+            Base64.getEncoder().encodeToString("a-test-key-exactly-32-bytes-long".getBytes()),
+            "TEST_KEY"));
+
+    private NotificationEventListener listener() {
+        return new NotificationEventListener(notificationDispatcher, notificationWire);
+    }
 
     @Test
-    void onNotification_messageReceived_handsItToTheDispatcher() {
+    void onNotification_aSealedGroupEvent_handsTheOpenedEventToTheDispatcher() {
         NotificationMessage message = message();
 
-        notificationEventListener.onNotification(message);
+        listener().onNotification(notificationWire.seal(message));
 
         verify(notificationDispatcher).dispatch(message);
+    }
+
+    @Test
+    void onNotification_aSealedAccountNotice_handsTheOpenedNoticeToTheDispatcher() {
+        AccountNotificationMessage notice = AccountNotificationMessage.of(
+                NotificationEvent.PASSWORD_CHANGED, "usr-1",
+                NotificationContext.builder().build(), null);
+
+        // One handler for both: the shape comes from the event's class, not from a type named on
+        // the wire, because every queue now carries the same envelope.
+        listener().onNotification(notificationWire.seal(notice));
+
+        verify(notificationDispatcher).dispatch(notice);
     }
 
     @Test
@@ -38,21 +60,17 @@ class NotificationEventListenerTest {
 
         // Swallowing it here would acknowledge the message, so a transient failure would lose the
         // notification instead of being retried and then parked.
-        assertThatThrownBy(() -> notificationEventListener.onNotification(message()))
+        assertThatThrownBy(() -> listener().onNotification(notificationWire.seal(message())))
                 .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
-    void onAccountNotification_noticeReceived_handsItToTheDispatcher() {
-        AccountNotificationMessage notice = AccountNotificationMessage.of(
-                NotificationEvent.PASSWORD_CHANGED, "usr-1",
-                NotificationContext.builder().build(), null);
-
-        // Its own handler, because the container picks one per payload shape: a shape it does not
-        // recognise has to fail rather than be acknowledged by a handler that takes anything.
-        notificationEventListener.onAccountNotification(notice);
-
-        verify(notificationDispatcher).dispatch(notice);
+    void onNotification_aPayloadThatWillNotOpen_letsTheExceptionOut() {
+        // Same treatment as a failed dispatch, which is the point: a message sealed under a key
+        // this process does not have must park, never be acknowledged as delivered.
+        assertThatThrownBy(() -> listener().onNotification(new SealedMessage(
+                "ntf-1", NotificationEvent.TASK_ASSIGNED, "not-ciphertext")))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     private NotificationMessage message() {

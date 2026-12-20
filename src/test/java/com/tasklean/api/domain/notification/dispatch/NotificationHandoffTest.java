@@ -1,6 +1,5 @@
 package com.tasklean.api.domain.notification.dispatch;
 
-import com.tasklean.api.common.SecretCipher;
 import com.tasklean.api.domain.notification.catalog.NotificationContext;
 import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 import org.junit.jupiter.api.AfterEach;
@@ -8,13 +7,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.util.Base64;
-
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -29,14 +24,8 @@ import static org.mockito.ArgumentMatchers.argThat;
 @ExtendWith(MockitoExtension.class)
 class NotificationHandoffTest {
 
-    private static final String KEY = Base64.getEncoder()
-            .encodeToString("a-test-key-exactly-32-bytes-long".getBytes());
-
     @Mock
     private NotificationPublisher notificationPublisher;
-    // Real, not mocked: what this proves is that the plaintext does not leave here.
-    @Spy
-    private SecretCipher notificationCipher = new SecretCipher(KEY, "TEST_ENC_KEY");
 
     @InjectMocks
     private NotificationHandoff notificationHandoff;
@@ -116,21 +105,17 @@ class NotificationHandoffTest {
                 .isInstanceOf(IllegalStateException.class);
     }
 
-    // --- account notices: the credential is ciphertext before it goes anywhere ---
+    // --- account notices: the credential passes through untouched ---
 
     @Test
-    void raiseAccount_withASecret_publishesItEncrypted() {
+    void raiseAccount_withASecret_passesItThroughInTheClear() {
         notificationHandoff.raiseAccount(NotificationEvent.PASSWORD_RESET_LINK, "usr-1",
                 NotificationContext.builder().build(), "the-raw-reset-token");
 
-        // The broker, its management UI and its dead-letter queues must hold ciphertext only: the
-        // stored copy of a reset token is hashed, so this message is its only plaintext home.
-        verify(notificationPublisher).publish(argThat(message -> {
-            String secret = ((AccountNotificationMessage) message).secret();
-            assertThat(secret).isNotNull().doesNotContain("the-raw-reset-token");
-            assertThat(notificationCipher.decrypt(secret)).isEqualTo("the-raw-reset-token");
-            return true;
-        }));
+        // Nothing is encrypted above the publisher port. That the broker never sees this in the
+        // clear is NotificationWire's property, and NotificationWireTest is where it is proved.
+        verify(notificationPublisher).publish(argThat(message ->
+                "the-raw-reset-token".equals(((AccountNotificationMessage) message).secret())));
     }
 
     @Test

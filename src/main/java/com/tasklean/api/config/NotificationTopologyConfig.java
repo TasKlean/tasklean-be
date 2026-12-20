@@ -16,6 +16,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,6 +27,24 @@ import java.util.List;
 @Configuration
 @ConditionalOnProperty(name = "notifications.transport", havingValue = "amqp", matchIfMissing = true)
 public class NotificationTopologyConfig {
+
+    /**
+     * How long a parked message is kept. Days rather than hours, so a weekend does not lose one, and
+     * not longer because a parked message is the one most likely to be carrying a credential.
+     */
+    private static final Duration PARKED_MESSAGE_TTL = Duration.ofDays(7);
+
+    /** How many a channel's parked messages may reach before the oldest start being dropped. */
+    private static final long CHANNEL_DLQ_MAX_LENGTH = 5_000L;
+
+    /**
+     * The same cap for the dispatcher's queue, four times over. Everything passes through
+     * {@code notification.events} first, so a failure here parks every notification in the system
+     * while a channel failure parks only that channel's share - and it is the likelier failure, the
+     * dispatcher doing the reads, the resolution and the inserts where a sender only sends. A hop-1
+     * message is also the smaller of the two, carrying no recipient.
+     */
+    private static final long EVENTS_DLQ_MAX_LENGTH = 20_000L;
 
     private static final List<String> QUEUES = List.of(
             NotificationQueues.EVENTS,
@@ -39,6 +58,12 @@ public class NotificationTopologyConfig {
      * <p>Durable throughout, so a broker restart loses nothing. Each queue dead-letters to its own
      * named queue rather than a shared one: a parked message has to say which queue gave up on it,
      * and a single bucket would mix a failed push in with a failed email.
+     *
+     * <p>A dead-letter queue is bounded. Changing those bounds means the queue must be deleted on
+     * any broker that already holds it: Rabbit answers a redeclaration whose arguments differ with
+     * {@code PRECONDITION_FAILED}, and - verified, not assumed - the application still starts, the
+     * listener still attaches and notifications still flow. Only the bound is quietly missing. So
+     * the thing to check after changing one is the startup log, not whether the app came up.
      *
      * @return the declarations, applied on startup
      */
@@ -56,7 +81,19 @@ public class NotificationTopologyConfig {
                     .deadLetterExchange(NotificationQueues.DEAD_LETTER_EXCHANGE)
                     .deadLetterRoutingKey(dlq)
                     .build());
-            declarables.add(QueueBuilder.durable(dlq).build());
+            declarables.add(QueueBuilder.durable(dlq)
+                    // Bounded, because nothing consumes a dead-letter queue: unbounded, a parked
+                    // message nobody came for is kept for ever. Dropping the oldest rather than
+                    // refusing new ones, so a flood of stale failures cannot stop a fresh one
+                    // parking - which is the failure anybody is actually going to look at.
+                    .ttl((int) PARKED_MESSAGE_TTL.toMillis())
+                    .maxLength(NotificationQueues.EVENTS.equals(name)
+                            ? EVENTS_DLQ_MAX_LENGTH : CHANNEL_DLQ_MAX_LENGTH)
+                    .overflow(QueueBuilder.Overflow.dropHead)
+                    // Deliberately no dead-letter exchange of its own. With a TTL, one would park
+                    // its own expiries back into itself, for ever. An expired message is simply
+                    // gone, which is the point of bounding it.
+                    .build());
             declarables.add(binding(NotificationQueues.EXCHANGE, name, name));
             declarables.add(binding(NotificationQueues.DEAD_LETTER_EXCHANGE, dlq, dlq));
         }
@@ -81,9 +118,10 @@ public class NotificationTopologyConfig {
         // A message names the class it should become, and trusting "*" would turn one into a
         // request to construct any class on the classpath. The default trusts neither of ours.
         DefaultJacksonJavaTypeMapper typeMapper = new DefaultJacksonJavaTypeMapper();
-        typeMapper.setTrustedPackages(
-                "com.tasklean.api.domain.notification.dispatch",
-                "com.tasklean.api.domain.notification.catalog");
+        // One package, and only because SealedMessage is in it: now that every queue carries the
+        // same envelope, that is the only class a header ever names. A payload is read into a type
+        // this code chose, not one the message asked for.
+        typeMapper.setTrustedPackages("com.tasklean.api.domain.notification.dispatch");
         converter.setJavaTypeMapper(typeMapper);
         return converter;
     }

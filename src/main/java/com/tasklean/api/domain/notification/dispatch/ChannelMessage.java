@@ -1,7 +1,5 @@
 package com.tasklean.api.domain.notification.dispatch;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.tasklean.api.domain.notification.catalog.NotificationContext;
 import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 
@@ -10,14 +8,15 @@ import com.tasklean.api.domain.notification.catalog.NotificationEvent;
  * it receives. Self-sufficient on purpose: a sender needs no database, so it can live in another
  * process and in another language.
  *
+ * <p>An in-process shape: on the wire it becomes a {@link SealedMessage} carrying a
+ * {@link ChannelPayload}.
+ *
  * @param id        the id of the occurrence this came from, so one notification stays traceable
  *                  from raise to send
  * @param event     the event that happened, which is what a renderer branches on
  * @param recipient who to deliver to, and in which language
  * @param context   the occurrence, as the fields the sentence is built from
  */
-@JsonIgnoreProperties(ignoreUnknown = true)
-@JsonInclude(JsonInclude.Include.NON_NULL)
 public record ChannelMessage(String id, NotificationEvent event, NotificationRecipient recipient,
                              NotificationContext context) {
 

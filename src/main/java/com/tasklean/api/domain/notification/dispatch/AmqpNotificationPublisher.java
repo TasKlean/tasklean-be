@@ -14,8 +14,8 @@ import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Hands a raised notification to the broker. Once the broker has it, delivery is its problem rather
- * than the request's.
+ * Hands a raised notification to the broker, sealed. Once the broker has it, delivery is its problem
+ * rather than the request's.
  */
 @Slf4j
 @Component
@@ -23,18 +23,22 @@ import java.util.concurrent.TimeUnit;
 public class AmqpNotificationPublisher implements NotificationPublisher {
 
     private final RabbitTemplate rabbitTemplate;
+    private final NotificationWire notificationWire;
     private final Duration confirmTimeout;
 
     /**
      * Wires the template and registers the callback for a message the broker could not route.
      *
-     * @param rabbitTemplate the template, already configured mandatory with correlated confirms
-     * @param confirmTimeout how long to wait for the broker to confirm an essential message
+     * @param rabbitTemplate   the template, already configured mandatory with correlated confirms
+     * @param notificationWire seals the message, this being the adapter that puts it on a wire
+     * @param confirmTimeout   how long to wait for the broker to confirm an essential message
      */
     public AmqpNotificationPublisher(RabbitTemplate rabbitTemplate,
+                                     NotificationWire notificationWire,
                                      @Value("${notifications.confirm-timeout:5s}")
                                      Duration confirmTimeout) {
         this.rabbitTemplate = rabbitTemplate;
+        this.notificationWire = notificationWire;
         this.confirmTimeout = confirmTimeout;
         // A routing key matching no queue is a wiring mistake, and a broker that drops such a
         // message in silence hides it until somebody notices notifications missing.
@@ -58,7 +62,7 @@ public class AmqpNotificationPublisher implements NotificationPublisher {
 
     private void send(RaisedNotification message, CorrelationData correlation) {
         rabbitTemplate.convertAndSend(NotificationQueues.EXCHANGE, NotificationQueues.EVENTS,
-                message,
+                notificationWire.seal(message),
                 outbound -> {
                     // Persistent, so a broker restart does not take the queue's contents with it.
                     outbound.getMessageProperties()

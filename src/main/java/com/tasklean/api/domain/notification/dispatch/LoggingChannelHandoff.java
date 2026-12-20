@@ -20,7 +20,8 @@ public class LoggingChannelHandoff implements ChannelHandoff {
 
     @Override
     public void handOff(AccountEmailMessage message) {
-        // The secret itself is never logged, and is ciphertext in any case.
+        // The secret is never logged. It is in the clear here - the envelope that protects it is
+        // the wire's business, and this adapter never reaches one.
         log.info("Account notice due on EMAIL: id={} event={} user={}",
                 message.id(), message.event().name(), message.recipient().userUid());
     }

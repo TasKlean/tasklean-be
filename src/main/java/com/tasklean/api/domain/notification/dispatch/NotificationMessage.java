@@ -1,7 +1,5 @@
 package com.tasklean.api.domain.notification.dispatch;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.tasklean.api.domain.notification.catalog.NotificationContext;
 import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 
@@ -16,9 +14,10 @@ import java.util.UUID;
  * somebody really doing it twice. Nothing uses it to suppress a duplicate yet - that is accepted,
  * and recorded against N38 - but it is carried from the start because it is part of the wire
  * format, and it makes one notification traceable from raise to hand-off in the logs.
+ *
+ * <p>An in-process shape, not a wire one: what crosses a queue is a {@link SealedMessage} carrying
+ * a {@link NotificationPayload}, so nothing here is ever serialised.
  */
-@JsonIgnoreProperties(ignoreUnknown = true)
-@JsonInclude(JsonInclude.Include.NON_NULL)
 public record NotificationMessage(String id, NotificationEvent event, NotificationContext context)
         implements RaisedNotification {
 
