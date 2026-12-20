@@ -20,7 +20,8 @@ Java 21, Spring Boot 4.2.0, Maven 3.10.2, Postgres 16. Package root `com.tasklea
 ./mvnw clean package        # Build JAR
 
 docker-compose up -d        # Postgres 5432, Mailpit (SMTP 1025, UI 8025), LocalStack S3 4566,
-                            # RabbitMQ (5672, UI 15672)
+                            # RabbitMQ (5672, UI 15672), the Go notification sender
+docker-compose up -d --build  # ...recompiling the notification sender first
 docker-compose stop         # Stop, keep data
 docker-compose down -v      # Wipe DB; migrations + seed re-run on next start
 
@@ -29,6 +30,7 @@ docker exec -it tasklean-db psql -U dev -d tasklean_dev
 
 - **Mail in dev** → http://localhost:8025 (no account, no quota, last 500 in memory only).
 - **Broker in dev** → RabbitMQ from `docker-compose`, management UI http://localhost:15672 (`dev`/`devpass`). The topology is declared in code, so a fresh broker needs no setup. The volume mounts `/var/lib/rabbitmq/mnesia`, **not** the home directory - mounted one level up it takes `.erlang.cookie` with it and the broker cannot read it back on a Windows host.
+- **The notification sender in dev** → a separate Go service, in `docker-compose` like every other dependency: the only processes run by hand are the API and the frontend. Built from `../tasklean-notification-service` rather than a published image: a moved path fails loudly where a stale image would pass the end-to-end check it exists to run. Its environment is stated inline with the same `${VAR:-default}` shape as every other service, mirroring `application-dev.properties` - **not** `env_file: .env`, since our dev defaults live in the dev profile and `.env.example` keeps `RABBITMQ_*` and `MAIL_*` commented out. Three values are load-bearing: `ENVIRONMENT=dev`, or it defaults `RABBITMQ_TLS` on and cannot reach our plain-AMQP broker; `MAIL_SMTP_AUTH=false`, or it requires credentials Mailpit does not want; and `NOTIFICATION_ENC_KEY`, which must be byte-identical to ours or every message dead-letters. **It refuses to start until the queues exist**, and the broker's healthcheck goes green well before the API has declared them - hence `restart: unless-stopped`, and start the API once against a fresh volume first. Two things follow from `build:` - it compiles once and is reused, so `up -d --build` is what makes it current; and before running the Go binary on the host, `docker-compose stop notifications-service`, or the container and the binary take half the queue each.
 - **Bucket in dev** → LocalStack creates it and applies CORS on every start (`docker/localstack/`), so a fresh clone needs no `S3_*` values. Prod is Cloudflare R2, `docs/bucket-setup.md`.
 - **Seed data** → `db/seed/R__seed_data.sql`, a Flyway repeatable migration on the dev profile only; re-runs when its checksum changes.
 - **Contract** → live spec `/v3/api-docs`, Swagger UI `/swagger-ui.html`. `OpenApiSpecExporter` rewrites `docs/openapi.json` on every dev startup when it changed. Commit it; **never hand-edit it**.
