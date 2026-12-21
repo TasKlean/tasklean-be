@@ -2,6 +2,9 @@ package com.tasklean.api.domain.notification.dispatch;
 
 import com.tasklean.api.domain.notification.catalog.NotificationContext;
 import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.message.AccountNotificationMessage;
+import com.tasklean.api.domain.notification.dispatch.message.NotificationMessage;
+import com.tasklean.api.domain.notification.dispatch.message.RaisedNotification;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;

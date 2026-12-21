@@ -16,8 +16,6 @@ public interface DeviceRepository extends JpaRepository<Device, Long> {
     // stop being reachable by its uid, not merely stop being listed.
     Optional<Device> findByUidAndUserIdUserAndIsActiveTrue(String uid, Long userId);
 
-    boolean existsByDeviceToken(String deviceToken);
-
     /**
      * A device by the id its client sends, ignoring is_active: the pair is unique, so a removed
      * device has to reuse its row on the next sign-in rather than get a second one.

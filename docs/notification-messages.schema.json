@@ -182,7 +182,7 @@
       }
     },
     "channelPayload": {
-      "description": "HOP 2, queues notification.email.transactional and notification.push. One group notification resolved for one person on one channel. The channel is the queue it arrived on, so it is not repeated here.",
+      "description": "HOP 2, queue notification.email.transactional. One group notification resolved for one person. The channel is the queue it arrived on, so it is not repeated here. Push has a payload of its own rather than this one with a field added: a push is addressed by device where an email is addressed by person, and sharing the shape would hand email a subscription it never reads and push an address it never needs.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -216,6 +216,83 @@
         "secret": {
           "type": "string",
           "description": "The verification code or reset token, in the clear. Plaintext on purpose: the envelope around it is encrypted, so one lock per hop and never a lock inside a lock - which is also what keeps a sender from needing to know which events carry one. Absent for the notices that interpolate nothing."
+        }
+      }
+    },
+    "webPushSubscription": {
+      "description": "One push address as a sender needs it: where to post, and the two keys the payload is encrypted to. Named after the browser object it is built from.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uid",
+        "endpoint",
+        "p256dh",
+        "auth"
+      ],
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "The subscription row, for tracing only - it is what makes one send nameable among the several a notification fans out into. A reported-gone report names the endpoint instead, a 410 killing every row that holds it rather than only this one."
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "The push service's URL for this subscription, and so its identity."
+        },
+        "p256dh": {
+          "type": "string",
+          "description": "The subscription's public key."
+        },
+        "auth": {
+          "type": "string",
+          "description": "The subscription's auth secret."
+        }
+      }
+    },
+    "pushRecipient": {
+      "description": "Who a push is for. Deliberately not notificationRecipient: that one carries an email address, which a push has no use for, so a separate shape is what makes an address unable to reach the push queue rather than something to remember.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "userUid",
+        "locale"
+      ],
+      "properties": {
+        "userUid": {
+          "type": "string",
+          "description": "The account, for the sender's own log lines."
+        },
+        "memberUid": {
+          "type": "string",
+          "description": "The membership the notification is about, so a settings link can point at the right group."
+        },
+        "locale": {
+          "$ref": "#/$defs/appLocale"
+        }
+      }
+    },
+    "pushPayload": {
+      "description": "HOP 2, queue notification.push. One notification for one device. One subscription and not a list: the fan-out is per subscription rather than per person, so a failure against one address parks on its own without taking the rest with it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recipient",
+        "subscription",
+        "context",
+        "settingsUrl"
+      ],
+      "properties": {
+        "recipient": {
+          "$ref": "#/$defs/pushRecipient"
+        },
+        "subscription": {
+          "$ref": "#/$defs/webPushSubscription"
+        },
+        "context": {
+          "$ref": "#/$defs/notificationContext"
+        },
+        "settingsUrl": {
+          "type": "string",
+          "description": "Where the recipient turns this off. Carried rather than built by the client so one place decides where that screen is - the in-app row and the email footer carry the same link. Push being on by default for every group event rests on the way out being one tap from the notification itself."
         }
       }
     }

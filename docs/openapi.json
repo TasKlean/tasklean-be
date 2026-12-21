@@ -22,6 +22,9 @@
     "description" : "Append-only record of who changed what within a household.",
     "name" : "Audit logs"
   }, {
+    "description" : "What a client needs before it can subscribe a device to push.",
+    "name" : "Push"
+  }, {
     "description" : "The caller's own devices: list with session state, rename, per-device logout, remove, and push-notification registration.",
     "name" : "Devices"
   }, {
@@ -1471,50 +1474,6 @@
         },
         "summary" : "Lists the caller's devices, flagging which have a live session and which is the current one.",
         "tags" : [ "Devices" ]
-      },
-      "post" : {
-        "description" : "Registers a push-notification token for the caller's current device.",
-        "operationId" : "registerDevice",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/DeviceRequest"
-              }
-            }
-          },
-          "description" : "the push device details (token, type)",
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseDeviceResponse"
-                }
-              }
-            },
-            "description" : "<code>201 Created</code> with the registered device"
-          },
-          "400" : {
-            "$ref" : "#/components/responses/BadRequest"
-          },
-          "401" : {
-            "$ref" : "#/components/responses/Unauthorized"
-          },
-          "403" : {
-            "$ref" : "#/components/responses/Forbidden"
-          },
-          "429" : {
-            "$ref" : "#/components/responses/TooManyRequests"
-          },
-          "500" : {
-            "$ref" : "#/components/responses/InternalServerError"
-          }
-        },
-        "summary" : "Registers a push-notification token for the caller's current device.",
-        "tags" : [ "Devices" ]
       }
     },
     "/api/devices/{uid}" : {
@@ -1655,6 +1614,103 @@
           }
         },
         "summary" : "Logs out a single device by revoking its session; the device stays listed, without a live\n session.",
+        "tags" : [ "Devices" ]
+      }
+    },
+    "/api/devices/{uid}/push-subscription" : {
+      "delete" : {
+        "description" : "Turns push off for one of the caller's devices.",
+        "operationId" : "unsubscribeFromPush",
+        "parameters" : [ {
+          "description" : "the device's uid",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code>, whether or not an address was stored"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Turns push off for one of the caller's devices.",
+        "tags" : [ "Devices" ]
+      },
+      "put" : {
+        "description" : "Stores or replaces the push address for one of the caller's devices.\n\n <p>A PUT rather than a POST: the device names the subscription, there is only ever one, and\n a browser re-sends the same one on every start - so repeating the call must change nothing.",
+        "operationId" : "subscribeToPush",
+        "parameters" : [ {
+          "description" : "the device's uid",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PushSubscriptionRequest"
+              }
+            }
+          },
+          "description" : "the browser's subscription",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code>"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Stores or replaces the push address for one of the caller's devices",
         "tags" : [ "Devices" ]
       }
     },
@@ -2999,6 +3055,38 @@
         },
         "summary" : "Marks one of the caller's notifications as read.",
         "tags" : [ "Notifications" ]
+      }
+    },
+    "/api/push/vapid-key" : {
+      "get" : {
+        "description" : "Returns the VAPID public key a browser subscribes with.\n\n <p>Authenticated rather than public, though the key is not a secret: subscribing needs a\n session anyway, so requiring one adds no public route to defend.",
+        "operationId" : "getVapidPublicKey",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVapidKeyResponse"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with the public key"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Returns the VAPID public key a browser subscribes with",
+        "tags" : [ "Push" ]
       }
     },
     "/api/tags" : {
@@ -4371,24 +4459,6 @@
           }
         }
       },
-      "ApiResponseDeviceResponse" : {
-        "type" : "object",
-        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
-        "properties" : {
-          "code" : {
-            "type" : "string"
-          },
-          "data" : {
-            "$ref" : "#/components/schemas/DeviceResponse"
-          },
-          "message" : {
-            "type" : "string"
-          },
-          "success" : {
-            "type" : "boolean"
-          }
-        }
-      },
       "ApiResponseGroupMemberResponse" : {
         "type" : "object",
         "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
@@ -5008,6 +5078,24 @@
           }
         }
       },
+      "ApiResponseVapidKeyResponse" : {
+        "type" : "object",
+        "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/VapidKeyResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "ApiResponseVoid" : {
         "type" : "object",
         "description" : "Standard response envelope wrapping every API result with a <code>success</code> flag,\n an optional <code>message</code>, an optional machine-readable <code>code</code> (present only on\n selected errors), and the payload <code>data</code>. Construct via the static factory methods\n rather than the builder directly.",
@@ -5323,70 +5411,6 @@
           }
         }
       },
-      "DeviceRequest" : {
-        "type" : "object",
-        "properties" : {
-          "appVersion" : {
-            "type" : "string"
-          },
-          "browserInfo" : {
-            "type" : "string"
-          },
-          "deviceName" : {
-            "type" : "string"
-          },
-          "deviceToken" : {
-            "type" : "string",
-            "minLength" : 1
-          },
-          "deviceType" : {
-            "type" : "string",
-            "minLength" : 1
-          },
-          "osVersion" : {
-            "type" : "string"
-          }
-        },
-        "required" : [ "deviceToken", "deviceType" ]
-      },
-      "DeviceResponse" : {
-        "type" : "object",
-        "properties" : {
-          "appVersion" : {
-            "type" : "string"
-          },
-          "browserInfo" : {
-            "type" : "string"
-          },
-          "dateCreated" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "dateUpdated" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "deviceName" : {
-            "type" : "string"
-          },
-          "deviceType" : {
-            "type" : "string"
-          },
-          "isActive" : {
-            "type" : "boolean"
-          },
-          "lastUsed" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "osVersion" : {
-            "type" : "string"
-          },
-          "uid" : {
-            "type" : "string"
-          }
-        }
-      },
       "EntityOverride" : {
         "type" : "object",
         "description" : "An override covering everything about one subject. Shared by the read and the write, like\n {@link ChannelOverride ChannelOverride}.",
@@ -5674,6 +5698,23 @@
           }
         },
         "required" : [ "inviteCode" ]
+      },
+      "Keys" : {
+        "type" : "object",
+        "description" : "The subscription's two keys, nested as the browser nests them.",
+        "properties" : {
+          "auth" : {
+            "type" : "string",
+            "maxLength" : 255,
+            "minLength" : 1
+          },
+          "p256dh" : {
+            "type" : "string",
+            "maxLength" : 255,
+            "minLength" : 1
+          }
+        },
+        "required" : [ "auth", "p256dh" ]
       },
       "LoginRequest" : {
         "type" : "object",
@@ -6046,6 +6087,21 @@
             "description" : "how many unread notifications the caller has"
           }
         }
+      },
+      "PushSubscriptionRequest" : {
+        "type" : "object",
+        "description" : "A browser's push subscription, shaped as the browser serialises it so a client can pass its own\n <code>PushSubscription</code> straight through. <code>expirationTime</code> is accepted and ignored — no\n push service sets it, and an expiry we cannot act on is better learnt from a failed send.",
+        "properties" : {
+          "endpoint" : {
+            "type" : "string",
+            "maxLength" : 1000,
+            "minLength" : 1
+          },
+          "keys" : {
+            "$ref" : "#/components/schemas/Keys"
+          }
+        },
+        "required" : [ "endpoint", "keys" ]
       },
       "RecoveryCodesResponse" : {
         "type" : "object",
@@ -6975,6 +7031,16 @@
           },
           "uid" : {
             "type" : "string"
+          }
+        }
+      },
+      "VapidKeyResponse" : {
+        "type" : "object",
+        "description" : "The public half of the VAPID key pair, which a browser needs to subscribe with.",
+        "properties" : {
+          "publicKey" : {
+            "type" : "string",
+            "description" : "the key, base64url of the uncompressed P-256 point, as the Push API wants it"
           }
         }
       },

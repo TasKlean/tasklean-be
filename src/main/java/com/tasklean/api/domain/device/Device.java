@@ -26,12 +26,8 @@ public class Device extends BaseEntity {
     @Column(name = "uid", unique = true, nullable = false, length = 500)
     private String uid;
 
-    // Nullable: a device created at sign-in has no push token until the client registers for push.
-    @Column(name = "device_token", unique = true, length = 500)
-    private String deviceToken;
-
     // Stable, client-generated id (X-Device-Id header) that identifies this device across logins
-    // and token rotation. Unique per user. Null for push-only or legacy rows.
+    // and token rotation. Unique per user. Null on a legacy row that predates it.
     @Column(name = "client_device_id")
     private String clientDeviceId;
 

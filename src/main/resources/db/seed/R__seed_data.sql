@@ -21,22 +21,24 @@ ON CONFLICT DO NOTHING;
 -- ============================================================================
 -- DEVICES (2 devices: Alice has a phone, Bob has a browser)
 -- ============================================================================
-INSERT INTO device (uid, device_token, device_type, device_name, browser_info, os_version, app_version, user_id)
+-- Keyed on client_device_id, which is also what keeps the re-run idempotent: V44 dropped
+-- device_token, and its unique constraint was what ON CONFLICT caught before.
+INSERT INTO device (uid, client_device_id, device_type, device_name, browser_info, os_version, app_version, user_id)
 VALUES
-    (gen_random_uuid()::text, 'fcm-token-alice-phone-001', 'ANDROID', 'Pixel 8', NULL, 'Android 14', '1.0.0',
+    (gen_random_uuid()::text, 'seed-alice-pixel', 'ANDROID', 'Pixel 8', NULL, 'Android 14', '1.0.0',
      (SELECT id_user FROM "user" WHERE email = 'alice@example.com')),
-    (gen_random_uuid()::text, 'fcm-token-bob-browser-001', 'WEB', 'Chrome Desktop', 'Chrome 126.0', 'Windows 11', '1.0.0',
+    (gen_random_uuid()::text, 'seed-bob-chrome', 'WEB', 'Chrome Desktop', 'Chrome 126.0', 'Windows 11', '1.0.0',
      (SELECT id_user FROM "user" WHERE email = 'bob@example.com'))
 ON CONFLICT DO NOTHING;
 
--- Give the seeded devices a stable client id + IP/UA so they list as real sign-in sessions in
--- settings (done as UPDATEs so existing dev DBs pick them up, not only a fresh one).
-UPDATE device SET client_device_id = 'seed-alice-pixel', ip_address = '203.0.113.20',
+-- An IP and user agent so they list as real sign-in sessions in settings. Still UPDATEs, so an
+-- existing dev database picks them up rather than only a fresh one.
+UPDATE device SET ip_address = '203.0.113.20',
     user_agent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile'
-WHERE device_token = 'fcm-token-alice-phone-001';
-UPDATE device SET client_device_id = 'seed-bob-chrome', ip_address = '203.0.113.10',
+WHERE client_device_id = 'seed-alice-pixel';
+UPDATE device SET ip_address = '203.0.113.10',
     user_agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36'
-WHERE device_token = 'fcm-token-bob-browser-001';
+WHERE client_device_id = 'seed-bob-chrome';
 
 -- A live (non-revoked, unexpired) refresh token on Bob's device so the devices list shows an
 -- active session on a non-current device, to exercise per-device logout / remove. The token value
@@ -46,7 +48,7 @@ INSERT INTO refresh_token (user_id, device_id, token, expires_at, is_revoked)
 SELECT d.user_id, d.id_device, 'seed-session-bob-chrome-placeholder',
        NOW() + INTERVAL '14 days', FALSE
 FROM device d
-WHERE d.device_token = 'fcm-token-bob-browser-001'
+WHERE d.client_device_id = 'seed-bob-chrome'
 ON CONFLICT DO NOTHING;
 
 -- ============================================================================

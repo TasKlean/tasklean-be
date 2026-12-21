@@ -2,16 +2,13 @@ package com.tasklean.api.domain.device;
 
 import com.tasklean.api.auth.refresh.RefreshTokenRepository;
 import com.tasklean.api.common.ErrorMessages;
-import com.tasklean.api.common.exception.DuplicateResourceException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.common.web.RequestContext;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
-import com.tasklean.api.domain.device.dto.DeviceRequest;
-import com.tasklean.api.domain.device.dto.DeviceResponse;
 import com.tasklean.api.domain.device.dto.MyDeviceResponse;
+import com.tasklean.api.domain.pushsubscription.PushSubscriptionRepository;
 import com.tasklean.api.domain.user.User;
-import com.tasklean.api.domain.user.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -35,46 +32,11 @@ import java.util.UUID;
 public class DeviceService {
 
     private final DeviceRepository deviceRepository;
-    private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final PushSubscriptionRepository pushSubscriptionRepository;
     private final RequestContext requestContext;
     private final AuditLogService auditLogService;
     private final Clock clock;
-
-    /**
-     * Registers a push-notification token for the caller, so the device can receive pushes.
-     *
-     * @param userId  the caller's user id
-     * @param request the push device details (token, type, descriptive fields)
-     * @return the registered device
-     * @throws DuplicateResourceException if the device token is already registered
-     * @throws ResourceNotFoundException  if the user does not exist
-     */
-    @Transactional
-    public DeviceResponse registerDevice(Long userId, DeviceRequest request) {
-        if (deviceRepository.existsByDeviceToken(request.getDeviceToken())) {
-            throw new DuplicateResourceException("Device with this token already exists");
-        }
-
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.USER_NOT_FOUND));
-
-        Device device = Device.builder()
-                .uid(UUID.randomUUID().toString())
-                .deviceToken(request.getDeviceToken())
-                .deviceType(request.getDeviceType())
-                .deviceName(request.getDeviceName())
-                .browserInfo(request.getBrowserInfo())
-                .osVersion(request.getOsVersion())
-                .appVersion(request.getAppVersion())
-                .isActive(true)
-                .lastUsed(LocalDateTime.now(clock))
-                .user(user)
-                .build();
-        Device saved = deviceRepository.save(device);
-        log.info("Device registered: uid={} user={}", saved.getUid(), user.getIdUser());
-        return DeviceResponse.from(saved);
-    }
 
     // --- Sign-in session support ---
 
@@ -231,6 +193,10 @@ public class DeviceService {
         device.setIsActive(false);
         deviceRepository.save(device);
         refreshTokenRepository.revokeAllByDeviceId(device.getIdDevice());
+        // Signing in revives a removed device's row by design, (user, clientDeviceId) being
+        // unique - so a surviving subscription would quietly restore push to a device its owner
+        // removed. Logging out deliberately keeps it; only removal means "not this device".
+        pushSubscriptionRepository.deleteByDeviceIds(List.of(device.getIdDevice()));
         log.info("Device removed: userId={} deviceUid={}", userId, uid);
         auditLogService.recordAccountEvent(userId, AuditAction.DEVICE_REMOVED,
                 "Device removed: " + device.getDeviceName());
@@ -247,6 +213,9 @@ public class DeviceService {
         List<Device> devices = deviceRepository.findByUserIdUserAndIsActiveTrue(userId);
         devices.forEach(device -> device.setIsActive(false));
         deviceRepository.saveAll(devices);
+        pushSubscriptionRepository.deleteByDeviceIds(devices.stream()
+                .map(Device::getIdDevice)
+                .toList());
         // Revoked per user, not per device: one statement instead of N, and it also catches a
         // legacy token with no device, which a per-device loop would leave alive.
         refreshTokenRepository.revokeAllByUserId(userId);

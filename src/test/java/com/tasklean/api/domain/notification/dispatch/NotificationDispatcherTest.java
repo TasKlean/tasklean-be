@@ -9,10 +9,21 @@ import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
 import com.tasklean.api.domain.notificationsettings.GroupMemberSettings;
 import com.tasklean.api.domain.notificationsettings.ChannelOverride;
+import com.tasklean.api.domain.device.Device;
+import com.tasklean.api.domain.notification.NotificationSettingsLink;
 import com.tasklean.api.domain.notificationsettings.GroupMemberSettingsRepository;
+import com.tasklean.api.domain.pushsubscription.PushSubscription;
+import com.tasklean.api.domain.pushsubscription.PushSubscriptionRepository;
 import com.tasklean.api.domain.notificationsettings.MemberNotificationSettings;
 import com.tasklean.api.domain.notificationsettings.NotificationOverrides;
 import com.tasklean.api.domain.notificationsettings.NotificationSettingsResolver;
+import com.tasklean.api.domain.notification.dispatch.message.AccountEmailMessage;
+import com.tasklean.api.domain.notification.dispatch.message.AccountNotificationMessage;
+import com.tasklean.api.domain.notification.dispatch.message.ChannelMessage;
+import com.tasklean.api.domain.notification.dispatch.message.NotificationMessage;
+import com.tasklean.api.domain.notification.dispatch.message.NotificationRecipient;
+import com.tasklean.api.domain.notification.dispatch.message.PushMessage;
+import com.tasklean.api.domain.notification.dispatch.message.PushRecipient;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import com.tasklean.api.domain.usersettings.AppLocale;
@@ -28,6 +39,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 
@@ -37,6 +49,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -69,6 +82,15 @@ class NotificationDispatcherTest {
     private NotificationRecorder notificationRecorder;
     @Mock
     private ChannelHandoff channelHandoff;
+    @Mock
+    private PushSubscriptionRepository pushSubscriptionRepository;
+    @Spy
+    private Clock clock = Clock.systemUTC();
+    // Real: the link a notification carries is the one tap out that push being on by default rests
+    // on, so what is actually handed off is worth asserting rather than stubbing.
+    @Spy
+    private NotificationSettingsLink settingsLink =
+            new NotificationSettingsLink("https://app.tasklean.com");
 
     @InjectMocks
     private NotificationDispatcher notificationDispatcher;
@@ -92,6 +114,23 @@ class NotificationDispatcherTest {
         when(userSettingsRepository.findByUserIdUserIn(anyList())).thenReturn(List.of());
         when(groupMemberSettingsRepository.findByGroupMemberIdGroupMemberIn(anyList()))
                 .thenReturn(List.of());
+        when(pushSubscriptionRepository.findDeliverableForUsers(anyList(), any()))
+                .thenReturn(List.of());
+    }
+
+    /** Gives a member one signed-in, subscribed device - what the fan-out actually sends to. */
+    private void subscribedDevice(GroupMember owner, String subscriptionUid) {
+        Device device = Device.builder().idDevice(owner.getIdGroupMember())
+                .uid("dev-" + subscriptionUid).user(owner.getUser()).isActive(true).build();
+        when(pushSubscriptionRepository.findDeliverableForUsers(anyList(), any()))
+                .thenReturn(List.of(PushSubscription.builder().uid(subscriptionUid).device(device)
+                        .endpoint("https://push.example.com/" + subscriptionUid)
+                        .p256dh("p256dh").auth("auth").build()));
+    }
+
+    private static PushSubscription address(String uid, Device device) {
+        return PushSubscription.builder().uid(uid).device(device)
+                .endpoint("https://push.example.com/" + uid).p256dh("p256dh").auth("auth").build();
     }
 
     private static NotificationContext assignedTo(String targetUid, String actorUid) {
@@ -130,13 +169,79 @@ class NotificationDispatcherTest {
 
     @Test
     void dispatch_defaultSettings_handsOffPushAndNotEmail() {
+        GroupMember target = member(2L);
+        rosterIs(member(1L), target);
+        subscribedDevice(target, "sub-1");
+
+        notificationDispatcher.dispatch(NotificationMessage.of(
+                NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
+
+        verify(channelHandoff).handOff(any(PushMessage.class));
+        verify(channelHandoff, never()).handOff(eq(NotificationChannel.EMAIL), any());
+    }
+
+    @Test
+    void dispatch_aPush_carriesTheGroupScopedSettingsLink() {
+        GroupMember target = member(2L);
+        rosterIs(member(1L), target);
+        subscribedDevice(target, "sub-1");
+
+        notificationDispatcher.dispatch(NotificationMessage.of(
+                NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
+
+        // Push is on by default for every group event, which rests on the way out being one tap
+        // from the notification rather than a settings screen somebody has to go looking for.
+        ArgumentCaptor<PushMessage> handed = ArgumentCaptor.captor();
+        verify(channelHandoff).handOff(handed.capture());
+        assertThat(handed.getValue().settingsUrl())
+                .isEqualTo("https://app.tasklean.com/settings/notifications?group=grp-1");
+    }
+
+    @Test
+    void dispatch_noSubscribedDevice_handsOffNoPushAtAll() {
         rosterIs(member(1L), member(2L));
 
         notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
 
-        verify(channelHandoff).handOff(eq(NotificationChannel.PUSH), any());
-        verify(channelHandoff, never()).handOff(eq(NotificationChannel.EMAIL), any());
+        // Push being on by default is a willingness to receive one, not an address to send to:
+        // without a subscription there is nowhere for it to go.
+        verify(channelHandoff, never()).handOff(any(PushMessage.class));
+    }
+
+    @Test
+    void dispatch_severalSignedInDevices_handsOffOnePushEach() {
+        GroupMember target = member(2L);
+        rosterIs(member(1L), target);
+        Device phone = Device.builder().idDevice(21L).uid("dev-phone").user(target.getUser())
+                .isActive(true).build();
+        Device laptop = Device.builder().idDevice(22L).uid("dev-laptop").user(target.getUser())
+                .isActive(true).build();
+        when(pushSubscriptionRepository.findDeliverableForUsers(anyList(), any())).thenReturn(
+                List.of(address("sub-phone", phone), address("sub-laptop", laptop)));
+
+        notificationDispatcher.dispatch(NotificationMessage.of(
+                NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
+
+        ArgumentCaptor<PushMessage> sent = ArgumentCaptor.forClass(PushMessage.class);
+        verify(channelHandoff, times(2)).handOff(sent.capture());
+        assertThat(sent.getAllValues()).extracting(m -> m.subscription().uid())
+                .containsExactlyInAnyOrder("sub-phone", "sub-laptop");
+    }
+
+    @Test
+    void dispatch_anyNotification_readsPushAddressesOnceForTheWholeRoster() {
+        rosterIs(member(1L), member(2L), member(3L));
+
+        notificationDispatcher.dispatch(NotificationMessage.of(
+                NotificationEvent.MEMBER_JOINED, NotificationContext.builder()
+                        .groupUid("grp-1").groupName("Apartment 4B")
+                        .actorMemberUid("gm-1").actorName("Alice")
+                        .targetMemberUid("gm-1").targetName("Alice")
+                        .build()));
+
+        // One query for the roster, not one per recipient: this runs on every notification raised.
+        verify(pushSubscriptionRepository).findDeliverableForUsers(anyList(), any());
     }
 
     @Test
@@ -245,12 +350,15 @@ class NotificationDispatcherTest {
     // --- the resolved recipient: what a sender gets, and all it gets ---
 
     @Test
-    void dispatch_always_resolvesTheRecipientsAddressAndLanguage() {
+    void dispatch_emailTurnedOn_resolvesTheRecipientsAddressAndLanguage() {
         rosterIs(member(1L), member(2L));
         when(userSettingsRepository.findByUserIdUserIn(anyList())).thenReturn(List.of(
                 UserSettings.builder()
                         .user(User.builder().idUser(2L).build())
                         .locale(AppLocale.SL)
+                        // Email is off by default, and the address is the thing being asserted.
+                        .notifications(new NotificationOverrides(
+                                new ChannelOverride(true, null), null, null))
                         .build()));
 
         notificationDispatcher.dispatch(NotificationMessage.of(
@@ -259,21 +367,38 @@ class NotificationDispatcherTest {
         // An entity cannot cross a queue, so the hand-off carries the address and the language
         // resolved - a sender that had to look either up could not live outside this process.
         ArgumentCaptor<ChannelMessage> handed = ArgumentCaptor.captor();
-        verify(channelHandoff).handOff(eq(NotificationChannel.PUSH), handed.capture());
+        verify(channelHandoff).handOff(eq(NotificationChannel.EMAIL), handed.capture());
         assertThat(handed.getValue().recipient())
                 .isEqualTo(new NotificationRecipient(
                         "usr-2", "gm-2", "member2@tasklean.app", AppLocale.SL));
     }
 
     @Test
-    void dispatch_recipientWithNoSettingsRow_fallsBackToTheDefaultLanguage() {
-        rosterIs(member(1L), member(2L));
+    void dispatch_aPush_carriesNoAddressBecauseItNeedsNone() {
+        GroupMember target = member(2L);
+        rosterIs(member(1L), target);
+        subscribedDevice(target, "sub-1");
 
         notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
 
-        ArgumentCaptor<ChannelMessage> handed = ArgumentCaptor.captor();
-        verify(channelHandoff).handOff(eq(NotificationChannel.PUSH), handed.capture());
+        ArgumentCaptor<PushMessage> handed = ArgumentCaptor.captor();
+        verify(channelHandoff).handOff(handed.capture());
+        assertThat(handed.getValue().recipient())
+                .isEqualTo(new PushRecipient("usr-2", "gm-2", UserSettings.DEFAULT_LOCALE));
+    }
+
+    @Test
+    void dispatch_recipientWithNoSettingsRow_fallsBackToTheDefaultLanguage() {
+        GroupMember target = member(2L);
+        rosterIs(member(1L), target);
+        subscribedDevice(target, "sub-1");
+
+        notificationDispatcher.dispatch(NotificationMessage.of(
+                NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
+
+        ArgumentCaptor<PushMessage> handed = ArgumentCaptor.captor();
+        verify(channelHandoff).handOff(handed.capture());
         assertThat(handed.getValue().recipient().locale()).isEqualTo(UserSettings.DEFAULT_LOCALE);
     }
 

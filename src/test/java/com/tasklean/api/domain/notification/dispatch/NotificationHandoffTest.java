@@ -2,6 +2,9 @@ package com.tasklean.api.domain.notification.dispatch;
 
 import com.tasklean.api.domain.notification.catalog.NotificationContext;
 import com.tasklean.api.domain.notification.catalog.NotificationEvent;
+import com.tasklean.api.domain.notification.dispatch.message.AccountNotificationMessage;
+import com.tasklean.api.domain.notification.dispatch.message.NotificationMessage;
+import com.tasklean.api.domain.notification.dispatch.wire.NotificationWire;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

@@ -1,5 +1,7 @@
 package com.tasklean.api.domain.notification.dispatch;
 
+import com.tasklean.api.domain.notification.dispatch.message.RaisedNotification;
+
 /**
  * The hand-off as a producer sees it. One method, so a domain service never knows whether the
  * message goes to a queue or straight to a dispatcher in this process - the same port-and-adapter

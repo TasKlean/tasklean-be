@@ -128,6 +128,17 @@ public final class FieldLimits {
     // the enum's size so a caller cannot send the same entry ten thousand times.
     public static final int NOTIFICATION_SETTINGS_BATCH = 256;
 
+    /**
+     * A push service's address for one subscription. Opaque and third-party: Google's run to
+     * about 190 characters and Microsoft's to about 400, and nothing in the standard caps them,
+     * so the bound is generous rather than measured.
+     */
+    public static final int PUSH_ENDPOINT = 1000;
+
+    // Both are base64url of a fixed length - 65 bytes and 16 - so this only refuses the absurd.
+    public static final int PUSH_KEY = 255;
+
+
     private FieldLimits() {
     }
 }

@@ -79,7 +79,8 @@ Everything revolves around the Group. A User does nothing alone — they must be
 | Tag | `id_tag` | Yes (`uid`, 500 chars, V38) | Yes | `is_active` | Scoped to group; unique on `(group_id, lower(name))` (V33); joined to tasks through `task_tag`. The uid is how the REST API addresses it |
 | TaskTag | `id_task_tag` | No | No | No (hard delete via CASCADE) | Junction; unique on `(task_id, tag_id)` |
 | TaskCompletion | `id_task_completion` | Yes (`uid`, 500 chars, V39) | No | `is_active` | One scheduled instance of a task and what became of it (V32): `due_date`, `outcome` (`DONE`/`SKIPPED`/`MISSED`), a `minutes` snapshot and `completion_photo_uid`. `group_member_id` is nullable - it names who the instance is attributed to, and an unassigned task leaves nobody to name. The uid is how the REST API addresses an entry; the history keyset still breaks ties on the PK |
-| Device | `id_device` | Yes (`uid`, 500 chars, V39) | Yes | `is_active` | Per-device record: sign-in sessions + push tokens. `client_device_id` (stable id from `X-Device-Id`), `ip_address` (last seen, refreshed on token rotation — not the sign-in address), `user_agent`; push `device_token` nullable. `is_active=false` means the user removed it; `date_created` is the first-ever sighting, which survives a removal. Addressed by `uid`, not by `client_device_id`, which is client-supplied and nullable |
+| Device | `id_device` | Yes (`uid`, 500 chars, V39) | Yes | `is_active` | Per-device record: one browser or app that signed in. `client_device_id` (stable id from `X-Device-Id`), `ip_address` (last seen, refreshed on token rotation — not the sign-in address), `user_agent`. Created only at sign-in, so `client_device_id` is always set on a row this code makes. `is_active=false` means the user removed it; `date_created` is the first-ever sighting, which survives a removal. Addressed by `uid`, not by `client_device_id`, which is client-supplied |
+| PushSubscription | `id_push_subscription` | Yes (`uid`, 500 chars, V44) | Yes, to `device` (unique) | None — the row *is* the switch | One device's Web Push address: `endpoint` (up to 1000 chars) plus the `p256dh` and `auth` keys, exactly as the browser serialises a `PushSubscription`. Deleted rather than flagged when push is turned off, when the device is removed, or by `PushSubscriptionSweeper` once its device has had no session for 30 days — the sender reports nothing, holding no knowledge of this API at all. `endpoint` is indexed but **not** unique: two accounts on one browser share one |
 | Notification | `id_notification` | Yes (`uid`, 500 chars, V41) | No | None | Has `is_read` + `read_at`; `type` is a free-form column whose canonical values are `NotificationEvent` names. On a `uid` since V41, so no entity a client can name is left on its PK. Its response drops the recipient entirely - every endpoint is self-scoped - and names the actor, task and group by uid |
 | AuditLog | `id_audit_log` | Yes (`uid`, 100 chars, V26) | No | None | Immutable; polymorphic via `entity_type` + `entity_id` |
 | Upload | `id_upload` | Yes (`uid`, 100 chars, V24) | Yes (`date_attached`) | `status`, not `is_active` | One row per upload the API has signed for. Holds the internal `storage_key`, the declared `content_type`/`size_bytes`, the requesting user and the target group. **The only entity with a `status` instead of `is_active`** (`PENDING`/`ATTACHED`/`SUPERSEDED`/`DELETED`) — nothing is deleted from the table, but there are four meaningful states here, not two |
@@ -429,7 +430,7 @@ Because nothing is read off an association, the finders carry **no `@EntityGraph
 
 **Retention is a hard delete** - 30 days flat, read or unread (`NotificationPurger`). The second exception to the soft-delete rule after `task_tag`, and for the same kind of reason: hiding a row reclaims nothing, and this table must have an upper size that does not depend on how heavily anybody uses the app. Unread is included on purpose - a notification nobody opened in a month is not news.
 
-**Reading** - `GET /api/notifications` is cursor-paged on `(date_created, uid)`; `GET /summary` reads an unread count and the newest moment and no rows at all, because it is the call a client polls. The poll doubles as the presence signal, through `DeviceService.recordActivity` - still the single writer - but only when `last_used` is older than `devices.presence-window`. Unthrottled, the badge would be the busiest write in the application.
+**Reading** - `GET /api/notifications` is cursor-paged on `(date_created, uid)`; `GET /summary` reads an unread count and the newest moment and no rows at all, because it is the call a client polls. The poll also stamps `last_used`, through `DeviceService.recordActivity` - still the single writer - but only when it is older than `devices.presence-window`. Unthrottled, the badge would be the busiest write in the application. **That stamp is for the devices screen alone.** It was meant to gate push as well, and the throttle is what made it unfit: a device that polled ten seconds ago can carry a stamp 110 seconds old. Whether a push is *displayed* is now the receiving device's decision, taken in its service worker, so the server holds no presence at all - see **Who decides a push is worth showing**.
 
 ### How a notification gets raised
 
@@ -449,9 +450,13 @@ A producer says what happened and nothing more: `NotificationHandoff.raiseGroupN
 
 **The hand-off carries a resolved recipient, never an entity.** `ChannelHandoff` takes a `ChannelMessage` or an `AccountEmailMessage` - the event, the context and a `NotificationRecipient` of uid, membership uid, email address and `AppLocale`. An entity cannot cross a queue, and a sender that had to look an address or a language up could not live outside this process, which is the whole point of the context being a snapshot. The dispatcher resolves both from the `user_settings` row it already reads for the notification choices, falling back to `DEFAULT_LOCALE` where there is no row - so the language costs no extra query.
 
-**The wire format is a committed schema, and the records are held to it.** `docs/notification-messages.schema.json` (JSON Schema 2020-12) describes one `sealedEnvelope`, shared by all four queues, and a payload definition per shape across both hops - a producer's raised event, and one resolved notification per channel queue. It is the one truth the notification service generates its types from. The envelope is deliberately **one** definition and not one per queue: the shape is identical and the queue is what distinguishes them, exactly as the queue already distinguishes the channel. `NotificationMessageContractTest` serialises a fully populated instance of each sealed record with the converter's own mapper and validates it, so drift fails the build rather than a consumer at three in the morning. A **payload is validated before it is encrypted, with no key involved**, which is what lets the sender run the same assertion from its own side. The rich records the dispatcher passes around are not in that test and carry no Jackson annotations: they never touch JSON, so holding them to a schema would assert something that cannot happen. Two assertions, because one is not enough: `additionalProperties: false` catches a field added to a record, and comparing the key sets catches one removed, an absent optional field being legal. Two deliberate asymmetries in the schema - `event` is a plain string, never an enum, because adding or retiring one must touch no schema (`locale` *is* enumerated: that set is closed and a sender needs a template per value); and `dueDate` carries no offset, being naive UTC like every timestamp this API publishes, so it does **not** satisfy `format: date-time` and a consumer whose date type demands RFC 3339 needs its own type for that field.
+**The wire format is a committed schema, and the records are held to it.** `docs/notification-messages.schema.json` (JSON Schema 2020-12) describes one `sealedEnvelope`, shared by all four queues, and a payload definition per shape across both hops - a producer's raised event, and one resolved notification per channel queue. It is the one truth the notification service generates its types from. The envelope is deliberately **one** definition and not one per queue: the shape is identical and the queue is what distinguishes them, exactly as the queue already distinguishes the channel. `NotificationMessageContractTest` serialises a fully populated instance of each sealed record with the converter's own mapper and validates it, so drift fails the build rather than a consumer at three in the morning. A **payload is validated before it is encrypted, with no key involved**, which is what lets the sender run the same assertion from its own side. The `message/` records the dispatcher passes around are not in that test: they never touch JSON, so holding them to a schema would assert something that cannot happen. Three of them are the deliberate exception - `NotificationRecipient`, `PushRecipient` and `WebPushSubscription` live there because the in-process messages carry them, but the payloads embed them as well, so they are `$defs` on the schema and they do carry Jackson annotations. They sit on the `message/` side because that is the direction the dependency already runs: a payload may know a value object, not the reverse. Two assertions, because one is not enough: `additionalProperties: false` catches a field added to a record, and comparing the key sets catches one removed, an absent optional field being legal. Two deliberate asymmetries in the schema - `event` is a plain string, never an enum, because adding or retiring one must touch no schema (`locale` *is* enumerated: that set is closed and a sender needs a template per value); and `dueDate` carries no offset, being naive UTC like every timestamp this API publishes, so it does **not** satisfy `format: date-time` and a consumer whose date type demands RFC 3339 needs its own type for that field.
 
 **The package is three packages**, because it holds three things that change for different reasons. The **record** at the top level is what a user reads: entity, controller, service, repository, the purge, `dto/`. The **catalog** (`catalog/`) is the vocabulary - which events exist, what each is about, who hears it, which channels carry it, what context it travels with. **Sending** (`dispatch/`) is the pipeline. Adding an event touches only the catalog; putting a broker in the middle touches only `dispatch`; the read side touches neither.
+
+**And `dispatch/` is four packages, cut the same way.** Its top level is what notifications *do*, and reads as a table of contents: the one door the rest of the app knows (`NotificationHandoff`, 18 call sites across `auth/` and `task/`), the brains (`NotificationDispatcher`, `RecipientResolver`, `NotificationRecorder`), the two ports (`NotificationPublisher`, `ChannelHandoff`) and the two names the broker needs (`SealedMessage`, `NotificationQueues`). Below it, `transport/` is how a notification travels, `wire/` is what goes on a queue, `message/` the shapes passed around in here. The cut is not cosmetic: **`transport/` turns out to be exactly the six beans carrying `@ConditionalOnProperty(notifications.transport)`** - both publishers, both channel hand-offs, the listener and the parked-message logger - so swapping the broker, or dropping it for `inprocess`, is a one-folder change, with the ports sitting above it as the visible seam. Dependencies run one way only, `transport` -> `wire` -> `message`; `message/` imports nothing from its siblings, and the javadoc cross-references from a message to its payload are **fully qualified rather than imported** precisely so that stays true - they are the only arrows that ever pointed back, and they were never code.
+
+**`SealedMessage` is pinned to the top level.** `NotificationTopologyConfig` trusts one package for deserialisation and the check is `packageName.equals(trustedPackage)` - `DefaultJacksonJavaTypeMapper` compares, it does not prefix-match - so a subpackage would refuse every consumed message at runtime with nothing failing at compile time. Its fully qualified name is also the `__TypeId__` header the notification service reads, so moving it would change the wire format across two repositories and strand anything published before the deploy and consumed after it. The round-trip in `NotificationTopologyConfigTest` catches the first of those three; nothing catches the other two.
 
 **Two hand-off paths, and the difference is who is waiting.** An event whose `failsRequest` is true - a verification code, a resend - is published **inline**, inside the caller's transaction, so a failed hand-off rolls the request back and the caller is told. Everything else is published **after the commit**: announcing a change that can still roll back is worse than losing one notification, and a failure there is logged because there is nothing left to undo.
 
@@ -484,6 +489,115 @@ A confirm is not a delivery guarantee and not a routing one. The broker acks an 
 An **account notice takes the short path**: no group, no roster, no settings - the recipient is the subject by definition and N20 makes the notice unconfigurable - so it is the user lookup, the in-app record, and one hand-off to the account-email queue. **A subject that lookup cannot find is retried, not dropped**: an essential notice is published from *inside* the producer's transaction, so the dispatch can read before that commit has landed. Acking there lost a verification code in silence while the request still answered 200, so it throws instead - a retry two seconds later finds the row, and a subject that genuinely is not there parks where somebody can see it.
 
 The group lookup is **unfiltered**, because an event about a group being deleted is raised against a group on its way out and still has to reach the people who were in it. So is the user lookup behind an account notice, and for the same kind of reason: "your account was deactivated" is a notice about the row no longer being active. A message missing a field its event declares is **dropped with an ERROR** rather than half-delivered: it would reach nobody, or the wrong people, with nothing to show it had happened.
+
+### Who decides a push is worth showing
+
+**The receiving device, not the server.** Every live subscription is published to. When the push
+arrives, that device's service worker asks `clients.matchAll` whether it has a focused, visible
+client of its own: if it has, it shows no OS notification and messages that client instead; if it
+has not, it shows one. The server holds no presence of any kind and takes no part in the decision.
+
+A server-side registry was planned and deleted unbuilt - an in-memory note of which devices had
+polled recently, read by the push fan-out to skip them. Three things decided against it.
+
+- **It was approximate at the one moment precision mattered.** It could only answer "polled within
+  roughly 45 seconds", which is wrong in both directions: a tab closed ten seconds after a poll
+  still read present, so that notification deliberately never buzzed, and a sleeping laptop with
+  the tab open read present too. `visibilityState` is the truth when the push lands.
+- **It was wrong after every restart.** Held in memory, a deploy marked every device absent and
+  buzzed everybody once; across two instances it was wrong by default.
+- **It had to be per device**, because a laptop with a tab open must not silence the phone in
+  somebody's pocket - which is why the gate had to live in the per-device fan-out rather than the
+  dispatcher. A device deciding for itself gets that from the shape of the thing.
+
+**The worker must fail open, and this is the load-bearing rule.** It shows the notification unless
+it has *positively* confirmed a focused, visible client. The two failure directions are not
+symmetric: a redundant buzz is an annoyance, while a swallowed one is a notification the user never
+learns existed - and because the server cannot distinguish a shown notification from a swallowed
+one, nothing here can detect it. That is also what keeps the design inside the platform's rules: a
+push that displays nothing spends a per-origin silent-push allowance, and exhausting it makes the
+browser substitute its own "this site has been updated in the background". Chromium exempts a
+visible client explicitly; other engines are unverified, and under fail-open the allowance is never
+spent at all.
+
+**What it costs.** A push is sent to a foreground device knowing it may display nothing - roughly
+one redundant send per notification while somebody is actually in the app, and none when they are
+not. It is bounded by the number of devices in the foreground, one or occasionally two, never the
+device count, and such a send only ever reaches a device already awake and in use; the payload is
+encrypted to the subscription's own keys, so travelling further than it is used exposes nothing new.
+An always-on device - a kitchen tablet left showing the board - is the one case where the redundancy
+is permanent rather than occasional, and it is still one request per notification.
+
+### Which devices a push is sent to
+
+**Every signed-in device of the recipient, and no others.** The dispatcher resolves the recipient's
+settings as it does for email, then fans the notification out **once per subscription** rather than
+once per person - a laptop and a phone are two sends, and the two differ in nothing but the address.
+
+Three facts have to agree before a device is sent to, and each is a different thing:
+
+- **The person wants push for this event**, which is the settings document - the same resolution
+  email goes through, so a silence narrows both.
+- **The device is still theirs**, which is `device.is_active`. Removing a device must stop it being
+  reachable, not merely stop it being listed.
+- **The device is still signed in**, which is a **live refresh token** - and this is the one that is
+  easy to get wrong, because nothing writes it down. Logging out revokes tokens and touches neither
+  the device row nor its subscription; eight code paths revoke them; and a token can simply reach
+  its fourteen days with no code running at all. A mirrored flag would be wrong after any of those,
+  so `findDeliverableForUsers` asks the question in SQL instead: an active device whose user is in
+  the roster, with a refresh token that is unrevoked and unexpired.
+
+That query also answers the roster **once**, not once per recipient, like the two settings reads it
+sits beside - the dispatch runs on a listener thread sharing a ten-connection pool with every
+request, so a query per person is the shape that starves the application rather than the queue.
+
+**A send is named apart from the notification it came from.** One occurrence becomes several
+messages, so the AMQP `message_id` is `<notificationId>:<subscriptionUid>` - the notification id
+alone would make every log line and every replay selection ambiguous across a person's devices. The
+notification id stays the prefix, so a replay tool can still select on the occurrence.
+
+**Turning push off is a delete.** The subscription row's existence *is* the setting, which is why
+there is no flag beside it to fall out of step with what the browser actually holds.
+
+### A dead address, and why nobody reports one
+
+A browser can revoke an address on its own - site data cleared, an idle registration pruned. The
+push service then answers `410 Gone`, and only the sender ever sees that, while only this API can
+delete the row. An internal endpoint for the sender to report it was built, verified and then
+**removed**, because pressure-testing it showed the thing it was preventing was already prevented.
+
+**The session gate bounds it.** A dead address is only ever *sent* to while its device still holds a
+live refresh token. Such a device is in use, so the app re-subscribes on its next open and the `PUT`
+**replaces the row** - unique per device, so there is nothing to reconcile. If the user never
+returns, the refresh token expires within fourteen days and the gate closes the address out. Either
+way the pointless sends stop without anybody being told anything.
+
+**So what was left was garbage, not a fault**: a row nothing would ever reclaim.
+`PushSubscriptionSweeper` drops addresses whose device has had no session for thirty days, on
+`NotificationPurger`'s shape - batched, a transaction each, daily. Both halves of its predicate earn
+their place: the token test alone would drop the address of somebody who signed out yesterday, and
+the date test alone one on a device in daily use whose address simply has not changed.
+
+**What this buys is the sender's independence.** It holds no knowledge of this API whatsoever - no
+base URL, no route, no shared secret - and has exactly one integration, the broker it already
+speaks. The HTTP call would have added a second, of the kind that fails when we redeploy.
+
+**Two rules move to the sender and the client instead**, and both are requirements rather than
+suggestions. The sender treats `410` and `404` as **permanent**: ack and drop, never retry. Letting
+one park would be bounded by the dead-letter queue's seven-day TTL, but drop-head at 5000 means
+routine 410s would *evict a genuine failure* before anybody saw it - the cost is the queue's
+meaning, not its size. And the client **re-subscribes on startup**, checking
+`pushManager.getSubscription()` and `PUT`ting when it is absent or changed; without that, somebody
+who clears site data silently stops receiving push for good.
+
+If push volume ever makes the redundant sends worth counting, the answer is a **feedback queue**,
+not an HTTP call: the sender already holds the connection, the credentials and the cipher key, so a
+message travelling API-ward costs it nothing new.
+
+**What it buys back.** The messaged client refreshes the badge and the list at once rather than
+waiting up to a poll interval, which is most of what dropping the WebSocket cost: no socket, no
+handshake auth through the BFF, no ticket mechanism. Suppression reads as instant rather than merely
+quiet.
 
 ### AuditLog design
 
@@ -641,6 +755,7 @@ Every FK column is indexed. Additional indexes on:
 | V41 | Gives `notification` a `uid`, backfill-then-constrain like V38/V39 - the last entity a client named by its row id, and the last response body carrying one. Nothing pointed at a notification by any means (it is not an audited entity type), so there was no reference to repair | `notification` |
 | V42 | Rebuilds every keyset composite on the **uid** instead of the row id - V27's two, V30's one and V34's one. Base64 is encoding, not secrecy, so the old tiebreak was a published row id; the uid is what these feeds already name their rows by. Entries roughly double in width, per-page cost is unchanged, and `findLatestByTask` still uses the leading columns | `audit_log`, `task_completion` |
 | V43 | A notification stops holding prose and foreign keys and starts holding its occurrence: `type` becomes `event`, a `context jsonb NOT NULL` arrives, and `title`, `message`, `created_by`, `task_id` and `group_id` go. Pre-existing rows are **deleted**, not backfilled - they carry no occurrence to recover. Adds the keyset composite `(user_id, date_created DESC, uid DESC)`, which covers `idx_notif_user_id` as a prefix | `notification` |
+| V44 | Creates `push_subscription` — one Web Push address per device, in its own table because `device` is rewritten on every token refresh and every throttled presence stamp. Drops `device.device_token` and its index, the FCM-era column nothing ever wrote; the dev seed re-keys onto `client_device_id`, which is also what keeps its re-run idempotent. The endpoint index is deliberately non-unique | `push_subscription`, `device` |
 
 Next available version: **V44**.
 
@@ -777,7 +892,8 @@ Paths, identifiers and **who may call them**. `docs/openapi.json` is authoritati
 | TaskCompletion | `/api/task-completions` | `/{uid}` | GET one, DELETE (undo) | **Recording is not here** - a round is written by `POST /api/tasks/{uid}/complete` or `/skip`, and read back as a chore's history at `GET /api/tasks/{uid}/completions`. This resource is the single entry: GET needs membership of its household (`@taskCompletionSecurity.canView`), and DELETE undoes it - **whoever it is attributed to, or that household's admin**, and only the newest entry, compared by uid, and never on an archived chore. An entry attributed to **nobody** (a missed round) is undoable by nobody. An unknown uid is **403**, an undone one **404** to a member - the resolver's lookup is unfiltered and the service's is not. See **Recording a round of a chore** |
 | Upload | `/api/uploads` | `/{uid}`, `/batch` | POST, GET one, POST batch | Signed URLs for images; **the bytes go browser-to-bucket and never pass through the API**. POST records a `PENDING` row and returns a 5-minute signed PUT whose **content type and exact length are part of the signature**, so the bucket itself refuses anything else. Who may ask depends on the purpose (`@uploadSecurity.mayCreate`), so a signature is never handed to somebody who could not use the result. GET returns a short-lived signed read URL rather than a redirect, so the envelope still applies: a pending upload is readable only by whoever asked for it, an attached one by whoever may see what it hangs on. `POST /batch` signs up to `SIGN_BATCH` (128) of them at once, for a screen that shows many; it is a read whose input is a list, so it answers **200** and creates nothing. See **Who may read an uploaded image** |
 | AuditLog | `/api/audit-logs` | - | GET `/groups/{groupUid}`, GET `/account` | Two scopes and nothing else. The group scope admits **any active member** and narrows per row - an admin reads all of it, a plain member their own actions plus the history of what they created. A non-member, an unknown uid and a soft-deleted group all answer **403 alike**, so neither existence nor membership leaks. Both are cursor-paged, return a page rather than a bare list, and take `?entityType=&entityRef=&actorRef=&dateFrom=&dateTo=`, with `actorRef` on a group trail reserved to an admin unless a member names themselves. See **AuditLog design** |
-| Device | `/api/devices` | `/{uid}` | GET (mine), POST (push token), PATCH (rename), POST `/{uid}/logout`, DELETE `/{uid}`, DELETE (all mine) | Self-scoped, **no `userId` anywhere** - not a parameter and, since V39, not in the response either. GET carries `activeSession`/`currentDevice` flags. Ownership and the active test are **in the query**, so a removed device is 404 by uid rather than still renamable. Collection DELETE removes **every** device and revokes every session including the caller's own, so the client must redirect to sign-in |
+| Device | `/api/devices` | `/{uid}` | GET (mine), PATCH (rename), PUT/DELETE `/{uid}/push-subscription`, POST `/{uid}/logout`, DELETE `/{uid}`, DELETE (all mine) | Self-scoped, **no `userId` anywhere** - not a parameter and, since V39, not in the response either. GET carries `activeSession`/`currentDevice` flags. Ownership and the active test are **in the query**, so a removed device is 404 by uid rather than still renamable. Collection DELETE removes **every** device and revokes every session including the caller's own, so the client must redirect to sign-in. A device is created only at sign-in: the FCM-era `POST` went in V44 with `device_token`. The subscription is a **PUT** because the device names it, there is only ever one, and a browser re-sends the same one on every start |
+| Push | `/api/push` | — | GET `/vapid-key` | Its own prefix, because a literal segment under `/api/devices` would sit beside `/{uid}` and read like one. Authenticated rather than public: subscribing needs a session anyway, so it adds no public route to whitelist. The key is public by design; serving it is what keeps one place deciding what the pair is |
 | UserSettings | `/api/user-settings` | - | GET, PUT | Self-scoped, **no identifier in the path**. `theme` (LIGHT/DARK/SYSTEM) + `locale` (EN/DE/SL). The row is created lazily on the first PUT and a GET with none returns the defaults **without writing**; two first-time PUTs racing is safe, the loser retrying in a fresh transaction |
 | NotificationSettings | `/api/notification-settings` | — | GET, PUT | Self-scoped, **no path variable at all**. GET resolves every configurable event against the caller's overrides and the catalog's defaults, so a client never needs to know the defaults, and reports the channel and subject switches **as saved** (null = genuinely unset) so a parent toggle can render as neither on nor off. PUT carries the **whole state** - an override it leaves out is removed - which is why there is one write endpoint rather than a per-item one and a batch. Account notices are absent from both: they are not settings. **Preferences only** - nothing reads them yet |
 | GroupMemberSettings | `/api/group-members/{memberUid}/settings` | — | GET, PUT | A member's own per-household preferences, today the events they have silenced there. On `@groupSecurity.isSelfMember`, so a household admin and a platform SUPER_ADMIN are both refused: these are one person's private settings. PUT replaces the whole mute set. The response also resolves every event **for that household**, so the screen needs one read rather than combining two |
@@ -1045,7 +1161,7 @@ Supabase auto-exposes every `public`-schema table through its PostgREST API usin
 - Expiration: **14 days** (configurable via `jwt.refresh-expiration` in ms)
 - **Single-use with rotation**: each refresh revokes the old token and issues a new pair
 - Logout revokes **all** refresh tokens for the user
-- Scheduled cleanup (`@Scheduled`, every 6 hours) purges expired and revoked tokens from DB (the other scheduled jobs: the password-reset token purge, the hourly two-factor challenge purge, and `UploadSweeper`)
+- Scheduled cleanup (`@Scheduled`, every 6 hours) purges expired and revoked tokens from DB (the other scheduled jobs: the password-reset token purge, the hourly two-factor challenge purge, `UploadSweeper`, `TaskMissSweeper`, `NotificationPurger` and `PushSubscriptionSweeper`)
 - Entity: `RefreshToken` (table `refresh_token`, V13 migration)
 
 ### Client session architecture (decided)

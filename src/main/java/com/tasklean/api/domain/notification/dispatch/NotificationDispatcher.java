@@ -1,5 +1,6 @@
 package com.tasklean.api.domain.notification.dispatch;
 
+import com.tasklean.api.domain.notification.NotificationSettingsLink;
 import com.tasklean.api.domain.notification.catalog.ContextField;
 import com.tasklean.api.domain.notification.catalog.NotificationChannel;
 import com.tasklean.api.domain.notification.catalog.NotificationContext;
@@ -9,7 +10,17 @@ import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
 import com.tasklean.api.domain.notificationsettings.GroupMemberSettingsRepository;
+import com.tasklean.api.domain.pushsubscription.PushSubscription;
+import com.tasklean.api.domain.pushsubscription.PushSubscriptionRepository;
 import com.tasklean.api.domain.notificationsettings.NotificationSettingsResolver;
+import com.tasklean.api.domain.notification.dispatch.message.AccountEmailMessage;
+import com.tasklean.api.domain.notification.dispatch.message.AccountNotificationMessage;
+import com.tasklean.api.domain.notification.dispatch.message.ChannelMessage;
+import com.tasklean.api.domain.notification.dispatch.message.NotificationMessage;
+import com.tasklean.api.domain.notification.dispatch.message.NotificationRecipient;
+import com.tasklean.api.domain.notification.dispatch.message.PushMessage;
+import com.tasklean.api.domain.notification.dispatch.message.RaisedNotification;
+import com.tasklean.api.domain.notification.dispatch.message.WebPushSubscription;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
 import com.tasklean.api.domain.usersettings.AppLocale;
@@ -19,6 +30,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -47,6 +60,9 @@ public class NotificationDispatcher {
     private final NotificationSettingsResolver settingsResolver;
     private final NotificationRecorder notificationRecorder;
     private final ChannelHandoff channelHandoff;
+    private final PushSubscriptionRepository pushSubscriptionRepository;
+    private final NotificationSettingsLink settingsLink;
+    private final Clock clock;
 
     /**
      * Dispatches one raised event. Must run inside a transaction: it writes the in-app records and
@@ -102,16 +118,30 @@ public class NotificationDispatcher {
 
         Map<Long, UserSettings> accountSettings = accountSettingsOf(recipients);
         Map<Long, Set<String>> groupSilences = groupSilencesOf(recipients);
+        Map<Long, List<PushSubscription>> pushAddresses = pushAddressesOf(recipients);
+        // The same for every recipient of one group event, so resolved once rather than per device.
+        String settingsUrl = settingsLink.forGroup(context.groupUid());
 
         for (GroupMember recipient : recipients) {
-            UserSettings settings = accountSettings.get(recipient.getUser().getIdUser());
+            Long userId = recipient.getUser().getIdUser();
+            UserSettings settings = accountSettings.get(userId);
             ChannelMessage resolved = ChannelMessage.of(message, resolve(recipient, settings));
             for (NotificationChannel channel : NotificationChannel.values()) {
                 boolean enabled = settingsResolver.isEnabled(event, channel,
                         settings == null ? null : settings.getNotifications(),
                         groupSilences.get(recipient.getIdGroupMember()));
-                if (enabled) {
-                    channelHandoff.handOff(channel, resolved);
+                if (!enabled) {
+                    continue;
+                }
+                switch (channel) {
+                    case EMAIL -> channelHandoff.handOff(channel, resolved);
+                    // One message per address, not one per person: a recipient signed in on three
+                    // devices hears about it on all three, and a failure against one of them parks
+                    // without taking the other two with it.
+                    case PUSH -> pushAddresses
+                            .getOrDefault(userId, List.of())
+                            .forEach(address -> channelHandoff.handOff(
+                                    PushMessage.of(resolved, wireShapeOf(address), settingsUrl)));
                 }
             }
         }
@@ -183,6 +213,29 @@ public class NotificationDispatcher {
         return userSettingsRepository.findByUserIdUserIn(userIds).stream()
                 .collect(Collectors.toMap(
                         settings -> settings.getUser().getIdUser(), Function.identity()));
+    }
+
+    /**
+     * Every push address these recipients may actually be reached on, grouped by account.
+     *
+     * <p>One query for the whole roster rather than one per recipient: this runs on every
+     * notification raised. The rule for what is deliverable lives in the finder - an active device
+     * that still holds a live session - because "signed in" is not a column anybody could keep in
+     * step: logout revokes a refresh token and touches neither the device nor the subscription.
+     */
+    private Map<Long, List<PushSubscription>> pushAddressesOf(List<GroupMember> recipients) {
+        List<Long> userIds = recipients.stream()
+                .map(member -> member.getUser().getIdUser())
+                .toList();
+        return pushSubscriptionRepository
+                .findDeliverableForUsers(userIds, LocalDateTime.now(clock)).stream()
+                .collect(Collectors.groupingBy(
+                        address -> address.getDevice().getUser().getIdUser()));
+    }
+
+    private static WebPushSubscription wireShapeOf(PushSubscription address) {
+        return new WebPushSubscription(address.getUid(), address.getEndpoint(),
+                address.getP256dh(), address.getAuth());
     }
 
     private Map<Long, Set<String>> groupSilencesOf(List<GroupMember> recipients) {

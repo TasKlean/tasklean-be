@@ -1,6 +1,9 @@
 package com.tasklean.api.domain.notification.dispatch;
 
 import com.tasklean.api.domain.notification.catalog.NotificationChannel;
+import com.tasklean.api.domain.notification.dispatch.message.AccountEmailMessage;
+import com.tasklean.api.domain.notification.dispatch.message.ChannelMessage;
+import com.tasklean.api.domain.notification.dispatch.message.PushMessage;
 
 /**
  * Where the dispatcher hands a notification once it knows which channel should carry it and who it
@@ -19,6 +22,17 @@ public interface ChannelHandoff {
      * @param message the event, the occurrence and who it is for
      */
     void handOff(NotificationChannel channel, ChannelMessage message);
+
+    /**
+     * Hands one notification to one subscribed device.
+     *
+     * <p>No channel, and one subscription rather than a list: a push is addressed by device where
+     * an email is addressed by person, so one recipient with three signed-in devices is three of
+     * these - which is what lets a failure against one address park on its own.
+     *
+     * @param message the notification, the device to send it to, and who it is for
+     */
+    void handOff(PushMessage message);
 
     /**
      * Hands an account notice to the sender that renders account mail.

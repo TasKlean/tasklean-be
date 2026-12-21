@@ -1,19 +1,15 @@
 package com.tasklean.api.domain.device;
 
 import com.tasklean.api.auth.refresh.RefreshTokenRepository;
-import com.tasklean.api.common.exception.DuplicateResourceException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.common.web.RequestContext;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditLogService;
-import com.tasklean.api.domain.device.dto.DeviceRequest;
-import com.tasklean.api.domain.device.dto.DeviceResponse;
 import com.tasklean.api.domain.device.dto.MyDeviceResponse;
+import com.tasklean.api.domain.pushsubscription.PushSubscriptionRepository;
 import com.tasklean.api.domain.user.User;
-import com.tasklean.api.domain.user.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -38,9 +34,9 @@ class DeviceServiceTest {
     @Mock
     private DeviceRepository deviceRepository;
     @Mock
-    private UserRepository userRepository;
-    @Mock
     private RefreshTokenRepository refreshTokenRepository;
+    @Mock
+    private PushSubscriptionRepository pushSubscriptionRepository;
     @Mock
     private RequestContext requestContext;
     @Mock
@@ -56,14 +52,6 @@ class DeviceServiceTest {
         return User.builder().idUser(USER_ID).build();
     }
 
-    private DeviceRequest request() {
-        DeviceRequest r = new DeviceRequest();
-        r.setDeviceToken("tok-1");
-        r.setDeviceType("ANDROID");
-        r.setDeviceName("Pixel");
-        return r;
-    }
-
     private Device ownedDevice(Long id, String clientId) {
         return Device.builder().idDevice(id).uid("dev-uid-" + id).clientDeviceId(clientId)
                 .deviceName("Chrome on Windows").isActive(true).user(user()).build();
@@ -72,41 +60,6 @@ class DeviceServiceTest {
     private void callerOwns(Device device) {
         when(deviceRepository.findByUidAndUserIdUserAndIsActiveTrue(device.getUid(), USER_ID))
                 .thenReturn(Optional.of(device));
-    }
-
-    @Test
-    void registerDevice_success() {
-        when(deviceRepository.existsByDeviceToken("tok-1")).thenReturn(false);
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user()));
-        ArgumentCaptor<Device> saved = ArgumentCaptor.forClass(Device.class);
-        when(deviceRepository.save(saved.capture())).thenAnswer(i -> {
-            Device d = i.getArgument(0);
-            d.setIdDevice(1L);
-            return d;
-        });
-
-        DeviceResponse response = deviceService.registerDevice(USER_ID, request());
-
-        // A row the API addresses by uid must be given one as it is created: the column is NOT
-        // NULL, and a mocked repository is the one place that would not say so.
-        assertThat(response.getUid()).isNotBlank();
-        assertThat(saved.getValue().getUid()).isEqualTo(response.getUid());
-    }
-
-    @Test
-    void registerDevice_duplicateToken_throws() {
-        when(deviceRepository.existsByDeviceToken("tok-1")).thenReturn(true);
-        assertThatThrownBy(() -> deviceService.registerDevice(USER_ID, request()))
-                .isInstanceOf(DuplicateResourceException.class);
-        verify(deviceRepository, never()).save(any());
-    }
-
-    @Test
-    void registerDevice_userMissing_throws() {
-        when(deviceRepository.existsByDeviceToken("tok-1")).thenReturn(false);
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> deviceService.registerDevice(USER_ID, request()))
-                .isInstanceOf(ResourceNotFoundException.class);
     }
 
     // --- resolveLoginDevice ---
@@ -354,5 +307,39 @@ class DeviceServiceTest {
         deviceService.deleteAllMyDevices(USER_ID);
 
         verify(refreshTokenRepository, never()).revokeAllByDeviceId(any());
+    }
+
+    @Test
+    void deleteMyDevice_always_dropsItsPushSubscriptionToo() {
+        Device device = ownedDevice(1L, "client-1");
+        callerOwns(device);
+
+        deviceService.deleteMyDevice(USER_ID, device.getUid());
+
+        // Signing in revives a removed device's row on purpose, so a surviving subscription
+        // would quietly restore push to a device its owner removed.
+        verify(pushSubscriptionRepository).deleteByDeviceIds(List.of(1L));
+    }
+
+    @Test
+    void deleteAllMyDevices_always_dropsEveryPushSubscription() {
+        when(deviceRepository.findByUserIdUserAndIsActiveTrue(USER_ID))
+                .thenReturn(List.of(ownedDevice(1L, "client-1"), ownedDevice(2L, "client-2")));
+
+        deviceService.deleteAllMyDevices(USER_ID);
+
+        verify(pushSubscriptionRepository).deleteByDeviceIds(List.of(1L, 2L));
+    }
+
+    @Test
+    void logoutMyDevice_always_keepsThePushSubscription() {
+        Device device = ownedDevice(1L, "client-1");
+        callerOwns(device);
+
+        deviceService.logoutMyDevice(USER_ID, device.getUid());
+
+        // Logging out is not "not this device": signing back in on that browser resumes push
+        // with no second permission prompt. The session check is what keeps it quiet meanwhile.
+        verify(pushSubscriptionRepository, never()).deleteByDeviceIds(any());
     }
 }
