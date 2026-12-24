@@ -40,6 +40,10 @@ import java.util.List;
 @RequiredArgsConstructor
 public class RateLimitFilter extends OncePerRequestFilter {
 
+    // The one tier keyed on part of the path rather than a whole one, so the halves are named.
+    private static final String TASKS_PREFIX = "/api/tasks/";
+    private static final String NUDGE_SUFFIX = "/nudge";
+
     private final RateLimitProperties properties;
     private final BucketRegistry bucketRegistry;
     private final ClientIpResolver clientIpResolver;
@@ -112,6 +116,16 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 return List.of(perUser, perIp, new LimitCheck("notificationSummary",
                         "notificationSummary:" + userId, properties.getNotificationSummary()));
             }
+            String nudgedTask = nudgedTaskUid(path);
+            if (nudgedTask != null) {
+                // Two quotas, the broader one first. Per task alone bounds nothing - a group
+                // with fifty tasks is fifty nudges at one member - and a key carrying a uid
+                // the caller invented would otherwise mint a fresh bucket per attempt.
+                return List.of(perUser, perIp,
+                        new LimitCheck("nudge", "nudge:" + userId, properties.getNudge()),
+                        new LimitCheck("nudgeTask", "nudgeTask:" + userId + ":" + nudgedTask,
+                                properties.getNudgeTask()));
+            }
 
             return List.of(perUser, perIp);
         }
@@ -134,6 +148,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return List.of(new LimitCheck("auth", "auth:" + ip, properties.getAuth()));
         }
         return List.of(new LimitCheck("apiIp", "apiIp:" + ip, properties.getApiPerIp()));
+    }
+
+    // The nudged task's uid, or null when the path is not exactly /api/tasks/{uid}/nudge. The
+    // length test is what keeps /api/tasks/nudge - which carries both halves and nothing
+    // between them - from indexing past the end.
+    private String nudgedTaskUid(String path) {
+        if (path.length() <= TASKS_PREFIX.length() + NUDGE_SUFFIX.length()
+                || !path.startsWith(TASKS_PREFIX) || !path.endsWith(NUDGE_SUFFIX)) {
+            return null;
+        }
+        String uid = path.substring(TASKS_PREFIX.length(), path.length() - NUDGE_SUFFIX.length());
+        // A deeper path would otherwise carry a slash into the bucket key.
+        return uid.indexOf('/') >= 0 ? null : uid;
     }
 
     private void reject(HttpServletResponse response, long nanosToWait, String tier, String ip, Long userId,

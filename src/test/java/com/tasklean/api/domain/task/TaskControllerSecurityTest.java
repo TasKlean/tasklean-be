@@ -306,6 +306,25 @@ class TaskControllerSecurityTest {
                 .andExpect(status().isForbidden());
     }
 
+    // --- nudging: any member, since asking is not a right over the task ---
+
+    @Test
+    void nudgeTask_plainMemberOfThatGroup_ok() throws Exception {
+        taskAuthoredBy(9L, GroupRole.GROUP_MEMBER);
+
+        mockMvc.perform(post("/api/tasks/{uid}/nudge", TASK_UID).with(as(UserRole.USER)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void nudgeTask_callerNotInThatGroup_forbidden() throws Exception {
+        // A different task from the case above, which already spent this caller's one nudge on
+        // tsk-1: the cooldown is a rate-limit tier, and the filter runs before method security,
+        // so a second nudge at the same task would answer 429 before the rule was consulted.
+        mockMvc.perform(post("/api/tasks/{uid}/nudge", "tsk-2").with(as(UserRole.USER)))
+                .andExpect(status().isForbidden());
+    }
+
     // --- handing it on: the author or a household admin, not any member ---
 
     @Test

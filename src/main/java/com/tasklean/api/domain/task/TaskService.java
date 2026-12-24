@@ -405,6 +405,43 @@ public class TaskService {
     }
 
     /**
+     * Nudges whoever holds a task, so they hear that somebody is waiting on it. Any member
+     * may: asking is not a right over the task. It changes nothing, so nothing is returned -
+     * the read is transactional only because naming the actor walks to their account.
+     *
+     * @param uid          the task's public UID
+     * @param callerUserId the acting user, named as the actor on the notification
+     * @throws ResourceNotFoundException if no active task has that UID
+     * @throws AccessDeniedException     if the caller is not an active member of the group
+     * @throws BusinessRuleException     if nobody holds the task, it is no longer waiting, or
+     *                                   the caller holds it themselves
+     */
+    @Transactional(readOnly = true)
+    public void nudge(String uid, Long callerUserId) {
+        Task task = taskRepository.findDetailedByUidAndIsActiveTrue(uid)
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TASK_NOT_FOUND));
+        GroupMember caller = callersMembership(task, callerUserId);
+        GroupMember assignee = task.getAssignedTo();
+        if (assignee == null) {
+            // A nudge says the task is yours and it is waiting, so it needs somebody it is
+            // actually waiting on. The fix is to assign it, which the code says.
+            throw new BusinessRuleException("Nobody has this task yet",
+                    ErrorCodes.TASK_NOT_ASSIGNED);
+        }
+        if (!TaskStatus.OPEN.contains(task.getStatus())) {
+            throw new BusinessRuleException("This task is not waiting to be done",
+                    ErrorCodes.TASK_NOT_OPEN);
+        }
+        if (Objects.equals(assignee.getIdGroupMember(), caller.getIdGroupMember())) {
+            throw new BusinessRuleException("You already have this task",
+                    ErrorCodes.TASK_NUDGE_SELF);
+        }
+
+        log.info("Task nudged: uid={}", uid);
+        taskNotifications.nudged(task, caller, assignee);
+    }
+
+    /**
      * Retires a task the household has stopped doing. It leaves every board but keeps its history,
      * which is what separates this from deleting it.
      *

@@ -1,5 +1,6 @@
 package com.tasklean.api.domain.task;
 
+import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.ErrorMessages;
 import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.common.exception.BusinessRuleException;
@@ -1246,5 +1247,89 @@ class TaskServiceTest {
         // One insert, not two: the attach needs the household and the current photo, neither of
         // which waits on an id.
         verify(taskRepository, times(1)).save(any(Task.class));
+    }
+
+    // ---------------------------------------------------------------- nudging
+
+    private Task nudgeableTask(GroupMember assignee) {
+        Task task = task();
+        task.setAssignedTo(assignee);
+        when(taskRepository.findDetailedByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task));
+        return task;
+    }
+
+    @Test
+    void nudge_aTaskSomebodyElseIsHolding_tellsTheHolder() {
+        GroupMember holder = member(77L);
+        Task task = nudgeableTask(holder);
+
+        taskService.nudge("tsk-1", CALLER_USER_ID);
+
+        verify(taskNotifications).nudged(eq(task),
+                argThat(actor -> AUTHOR_ID.equals(actor.getIdGroupMember())), eq(holder));
+    }
+
+    @Test
+    void nudge_always_writesNothingAtAll() {
+        nudgeableTask(member(77L));
+
+        taskService.nudge("tsk-1", CALLER_USER_ID);
+
+        // Nothing about the task moves, and the trail records changes to the task rather than
+        // who asked about it - the holder's own notification already names the nudger.
+        verify(taskRepository, never()).save(any());
+        verifyNoInteractions(auditLogService);
+    }
+
+    @Test
+    void nudge_taskNobodyIsHolding_isRefused() {
+        nudgeableTask(null);
+
+        // A nudge says the task is yours and it is waiting, so it needs somebody to be waiting
+        // on. The fix is to assign it, which the code says.
+        assertThatThrownBy(() -> taskService.nudge("tsk-1", CALLER_USER_ID))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasFieldOrPropertyWithValue("code", ErrorCodes.TASK_NOT_ASSIGNED);
+        verifyNoInteractions(taskNotifications);
+    }
+
+    @Test
+    void nudge_taskThatIsNoLongerWaiting_isRefused() {
+        Task task = nudgeableTask(member(77L));
+        task.setStatus(TaskStatus.ARCHIVED);
+
+        assertThatThrownBy(() -> taskService.nudge("tsk-1", CALLER_USER_ID))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasFieldOrPropertyWithValue("code", ErrorCodes.TASK_NOT_OPEN);
+        verifyNoInteractions(taskNotifications);
+    }
+
+    @Test
+    void nudge_taskTheCallerIsHoldingThemselves_isRefused() {
+        nudgeableTask(member(AUTHOR_ID));
+
+        assertThatThrownBy(() -> taskService.nudge("tsk-1", CALLER_USER_ID))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasFieldOrPropertyWithValue("code", ErrorCodes.TASK_NUDGE_SELF);
+        verifyNoInteractions(taskNotifications);
+    }
+
+    @Test
+    void nudge_callerFromAnotherGroup_isRefused() {
+        nudgeableTask(member(77L));
+        when(groupMemberRepository.findByUserIdUserAndGroupIdGroup(CALLER_USER_ID, GROUP_ID))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.nudge("tsk-1", CALLER_USER_ID))
+                .isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(taskNotifications);
+    }
+
+    @Test
+    void nudge_deletedTask_isNotFound() {
+        when(taskRepository.findDetailedByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.nudge("tsk-1", CALLER_USER_ID))
+                .isInstanceOf(ResourceNotFoundException.class);
     }
 }

@@ -3807,6 +3807,50 @@
         "tags" : [ "Tasks" ]
       }
     },
+    "/api/tasks/{uid}/nudge" : {
+      "post" : {
+        "description" : "Nudges whoever holds a task, so they hear somebody is waiting on it. Any member may,\n since asking is not a right over the task. Nothing about the task changes.",
+        "operationId" : "nudgeTask",
+        "parameters" : [ {
+          "description" : "the task's public UID",
+          "in" : "path",
+          "name" : "uid",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            },
+            "description" : "<code>200 OK</code> with no body"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "429" : {
+            "$ref" : "#/components/responses/TooManyRequests"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/InternalServerError"
+          }
+        },
+        "summary" : "Nudges whoever holds a task, so they hear somebody is waiting on it.",
+        "tags" : [ "Tasks" ]
+      }
+    },
     "/api/tasks/{uid}/skip" : {
       "post" : {
         "description" : "Records a chore as skipped - this round happened and nobody did it. Same rights as doing it.",

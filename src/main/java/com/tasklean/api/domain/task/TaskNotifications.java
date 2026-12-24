@@ -94,6 +94,19 @@ public class TaskNotifications {
     }
 
     /**
+     * Tells whoever holds a task that somebody else is waiting on it.
+     *
+     * @param task     the task, as it stands
+     * @param actor    the member doing the nudging
+     * @param assignee the member holding it
+     */
+    public void nudged(Task task, GroupMember actor, GroupMember assignee) {
+        notificationHandoff.raiseGroupNotification(NotificationEvent.TASK_NUDGED,
+                context(task, actor).targetMemberUid(assignee.getUid())
+                        .targetName(nameOf(assignee)).build());
+    }
+
+    /**
      * Tells whoever a task normally belongs to that a round has ended and it is back with them.
      * There is no actor: the hand-back is a consequence of the round ending, not an act.
      *

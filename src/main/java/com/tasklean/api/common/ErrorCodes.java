@@ -56,6 +56,15 @@ public final class ErrorCodes {
     /** Only the newest entry in a chore's history can be undone, and this one is not it. */
     public static final String TASK_COMPLETION_NOT_LATEST = "TASK_COMPLETION_NOT_LATEST";
 
+    /** Nobody holds the task, so there is nobody to nudge; assign it first. */
+    public static final String TASK_NOT_ASSIGNED = "TASK_NOT_ASSIGNED";
+
+    /** The task is finished or retired, so it is not waiting on anybody. */
+    public static final String TASK_NOT_OPEN = "TASK_NOT_OPEN";
+
+    /** The caller holds the task themselves; a nudge asks somebody else. */
+    public static final String TASK_NUDGE_SELF = "TASK_NUDGE_SELF";
+
     /** Quiet hours were sent with only one end of the window. */
     public static final String NOTIFICATION_QUIET_HOURS_INCOMPLETE = "NOTIFICATION_QUIET_HOURS_INCOMPLETE";
 

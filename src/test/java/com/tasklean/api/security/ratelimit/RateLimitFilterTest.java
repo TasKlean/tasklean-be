@@ -261,6 +261,78 @@ class RateLimitFilterTest {
         assertThat(response.getStatus()).isEqualTo(200);
     }
 
+    // --- nudging: the only tier keyed on part of the path ---
+
+    private void onlyNudgeTiersBite() {
+        authenticate(1L);
+        props.setApiPerUser(tier(100));
+        props.setApiPerIp(tier(100));
+    }
+
+    @Test
+    void nudge_twiceOnTheSameTask_returns429() throws Exception {
+        onlyNudgeTiersBite();
+
+        run("/api/tasks/tsk-1/nudge");
+        MockHttpServletResponse response = run("/api/tasks/tsk-1/nudge");
+
+        // The cooldown itself, at its default capacity of one: a nudge is a signal, not a way
+        // to keep somebody's phone buzzing.
+        assertThat(response.getStatus()).isEqualTo(429);
+        verify(chain, times(1)).doFilter(any(), any());
+    }
+
+    @Test
+    void nudgeCooldown_doesNotReachAnotherTask() throws Exception {
+        onlyNudgeTiersBite();
+
+        run("/api/tasks/tsk-1/nudge");
+        MockHttpServletResponse response = run("/api/tasks/tsk-2/nudge");
+
+        // The key carries the task, so nudging about the bins does not silence the dishes.
+        assertThat(response.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void nudge_pastThePerUserTier_returns429EvenOnAFreshTask() throws Exception {
+        onlyNudgeTiersBite();
+        props.setNudge(tier(2));
+
+        run("/api/tasks/tsk-1/nudge");
+        run("/api/tasks/tsk-2/nudge");
+        MockHttpServletResponse response = run("/api/tasks/tsk-3/nudge");
+
+        // Per task alone bounds nothing: a group with fifty tasks would be fifty nudges at one
+        // member, each one past a cooldown of its own.
+        assertThat(response.getStatus()).isEqualTo(429);
+    }
+
+    @Test
+    void nudgeLimit_doesNotApplyToTheTaskItself() throws Exception {
+        onlyNudgeTiersBite();
+
+        // Exhausts the cooldown, so the next line proves the task's own reads are
+        // untouched by it.
+        run("/api/tasks/tsk-1/nudge");
+        MockHttpServletResponse response = run("/api/tasks/tsk-1");
+
+        assertThat(response.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void nudgeLimit_pathsThatOnlyLookLikeIt_areNotKeyedOnIt() throws Exception {
+        onlyNudgeTiersBite();
+        props.setNudge(tier(1));
+
+        // Both halves of the match and nothing between them: read as a nudge, this one would
+        // index past the end of the path rather than merely mis-key.
+        run("/api/tasks/nudge");
+        run("/api/tasks/tsk-1/rounds/nudge");
+        MockHttpServletResponse response = run("/api/tasks/tsk-1/nudge");
+
+        assertThat(response.getStatus()).isEqualTo(200);
+    }
+
     // --- shouldNotFilter ---
 
     @Test

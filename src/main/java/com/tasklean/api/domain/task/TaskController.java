@@ -168,6 +168,22 @@ public class TaskController {
     }
 
     /**
+     * Nudges whoever holds a task, so they hear somebody is waiting on it. Any member may,
+     * since asking is not a right over the task. Nothing about the task changes.
+     *
+     * @param uid       the task's public UID
+     * @param principal the caller, from the JWT, named as the actor on the notification
+     * @return {@code 200 OK} with no body
+     */
+    @PreAuthorize("@taskSecurity.canView(#uid)")
+    @PostMapping("/{uid}/nudge")
+    public ResponseEntity<ApiResponse<Void>> nudgeTask(
+            @PathVariable String uid, @AuthenticationPrincipal AuthPrincipal principal) {
+        taskService.nudge(uid, principal.userId());
+        return ResponseEntity.ok(ApiResponse.success("Nudge sent", null));
+    }
+
+    /**
      * Returns a page of a chore's history, most recently due first. Any member of the household.
      *
      * @param uid   the task's public UID

@@ -70,6 +70,20 @@ public class RateLimitProperties {
      */
     private Tier notificationSummary = new Tier(30, Duration.ofMinutes(1));
 
+    /**
+     * Nudging anybody at all - keyed by user id, on top of the api tiers. It bounds the
+     * person, which the per-task tier below cannot: one nudge per task is still fifty nudges
+     * at one member in a group holding fifty tasks.
+     */
+    private Tier nudge = new Tier(10, Duration.ofHours(1));
+
+    /**
+     * Nudging about one task - keyed by the user and that task, on top of the tier above. One
+     * an hour, so a nudge stays a signal rather than a way to keep a phone buzzing. It is the
+     * cooldown itself rather than an abuse limit, which is why its capacity is 1.
+     */
+    private Tier nudgeTask = new Tier(1, Duration.ofHours(1));
+
     @Getter
     @Setter
     @NoArgsConstructor

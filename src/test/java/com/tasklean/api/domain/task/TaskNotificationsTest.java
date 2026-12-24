@@ -53,6 +53,7 @@ class TaskNotificationsTest {
                 new Raise("unassigned", () -> taskNotifications.unassigned(task(), member(1L), member(2L))),
                 new Raise("updated", () -> taskNotifications.updated(task(), member(1L), List.of("name"))),
                 new Raise("claimed", () -> taskNotifications.claimed(task(), member(1L))),
+                new Raise("nudged", () -> taskNotifications.nudged(task(), member(1L), member(2L))),
                 new Raise("handedBack", () -> taskNotifications.handedBack(task(), member(2L))),
                 new Raise("released", () -> taskNotifications.released(group(), member(1L), 3)),
                 new Raise("archived", () -> taskNotifications.archived(task(), member(1L))),
