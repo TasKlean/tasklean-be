@@ -13,6 +13,7 @@ import com.tasklean.api.domain.upload.PhotoUrls;
 import com.tasklean.api.domain.upload.UploadService;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
+import com.tasklean.api.domain.task.TaskNotifications;
 import com.tasklean.api.domain.task.RecurrenceSchedule;
 import com.tasklean.api.domain.task.TaskAssignmentReset;
 import com.tasklean.api.domain.task.Task;
@@ -58,6 +59,7 @@ public class TaskCompletionService {
     private final UploadService uploadService;
     private final PhotoUrls photoUrls;
     private final Clock clock;
+    private final TaskNotifications taskNotifications;
 
     /**
      * Records a chore as done. An unassigned chore is claimed by the caller in the same call -
@@ -156,14 +158,15 @@ public class TaskCompletionService {
      * <p>The stored {@code dueDate} is what makes this exact rather than a guess, and the unique
      * index being partial on {@code is_active} is what lets the freed instance be recorded again.
      *
-     * @param uid the instance's uid
+     * @param uid          the instance's uid
+     * @param callerUserId the acting user, named as the actor on the notification
      * @return the task's state after the undo, carried on the instance that was taken back
      * @throws ResourceNotFoundException if there is no such active instance
      * @throws BusinessRuleException     if the chore is archived, or a later instance has been
      *                                   recorded since
      */
     @Transactional
-    public TaskCompletionResponse undo(String uid) {
+    public TaskCompletionResponse undo(String uid, Long callerUserId) {
         TaskCompletion completion = active(uid);
         // Locked before the latest-instance check, or a completion landing in between would make
         // this undo the second-newest and move the anchor backwards past it.
@@ -211,6 +214,7 @@ public class TaskCompletionService {
             // hands like any other, and one act must not be audited down only one of its paths.
             auditHandedBack(saved, idOf(doer));
         }
+        taskNotifications.roundUndone(completion, memberOf(saved, callerUserId));
         return TaskCompletionResponse.withTaskState(completion, saved.getStatus(),
                 saved.getNextDueDate(), photoUrlFor(completion));
     }
@@ -289,7 +293,16 @@ public class TaskCompletionService {
         if (handedBack) {
             // Only when it really changes hands: a chore that comes back to the same owner every
             // round would otherwise file an entry saying so, for ever, on an append-only trail.
+            // The notification for it is raised by TaskAssignmentReset, which did the handing.
             auditHandedBack(saved, caller.getIdGroupMember());
+        }
+        if (claimed) {
+            taskNotifications.claimed(saved, caller);
+        }
+        if (outcome == TaskOutcome.DONE) {
+            taskNotifications.roundCompleted(completion, caller);
+        } else {
+            taskNotifications.roundSkipped(completion, caller);
         }
         return TaskCompletionResponse.withTaskState(completion, saved.getStatus(),
                 saved.getNextDueDate(), photoUrlFor(completion));

@@ -8,6 +8,7 @@ import com.tasklean.api.domain.auditlog.AuditFieldChange;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.groupmember.GroupMember;
+import com.tasklean.api.domain.task.TaskNotifications;
 import com.tasklean.api.domain.task.RecurrenceSchedule;
 import com.tasklean.api.domain.task.RecurrenceType;
 import com.tasklean.api.domain.task.TaskAssignmentReset;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -62,8 +64,12 @@ class TaskMissSweeperTest {
     @Spy
     private Clock clock = Clock.systemUTC();
 
+    @Mock
+    private TaskNotifications taskNotifications;
+
     private final RecurrenceSchedule recurrenceSchedule = new RecurrenceSchedule();
-    private final TaskAssignmentReset assignmentReset = new TaskAssignmentReset();
+    private final TaskAssignmentReset assignmentReset =
+            new TaskAssignmentReset(mock(TaskNotifications.class));
     private final TaskSweepProperties properties = new TaskSweepProperties();
 
     private TaskMissSweeper sweeper;
@@ -73,7 +79,8 @@ class TaskMissSweeperTest {
     @BeforeEach
     void setUp() {
         sweeper = new TaskMissSweeper(taskRepository, taskCompletionRepository, recurrenceSchedule,
-                assignmentReset, auditLogService, properties, clock, transactionManager);
+                assignmentReset, taskNotifications, auditLogService, properties, clock,
+                transactionManager);
     }
 
     // ------------------------------------------------------------------ what gets written off

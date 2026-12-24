@@ -148,6 +148,7 @@ class NotificationMessageContractTest {
                 .targetMemberUid("gm-2").targetName("Bob")
                 .stakeMemberUids(Set.of("gm-1", "gm-2"))
                 .changedFields(List.of("dueDate"))
+                .taskCount(3)
                 .deviceName("Chrome on Windows").ipAddress("203.0.113.7")
                 .build();
     }

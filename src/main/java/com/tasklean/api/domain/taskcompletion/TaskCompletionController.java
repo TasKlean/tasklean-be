@@ -1,11 +1,13 @@
 package com.tasklean.api.domain.taskcompletion;
 
+import com.tasklean.api.auth.jwt.AuthPrincipal;
 import com.tasklean.api.common.ApiResponse;
 import com.tasklean.api.domain.taskcompletion.dto.TaskCompletionResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,13 +43,15 @@ public class TaskCompletionController {
      * Takes an entry back, putting the chore's schedule where it was before it. Whoever the entry
      * is attributed to may, as may the household's admin; only the newest entry can be undone.
      *
-     * @param uid the entry's uid
+     * @param uid       the entry's uid
+     * @param principal the authenticated caller
      * @return {@code 200 OK} with the entry and the chore's restored state
      */
     @PreAuthorize("@taskCompletionSecurity.canUndo(#uid)")
     @DeleteMapping("/{uid}")
     public ResponseEntity<ApiResponse<TaskCompletionResponse>> undoCompletion(
-            @PathVariable String uid) {
-        return ResponseEntity.ok(ApiResponse.success(taskCompletionService.undo(uid)));
+            @PathVariable String uid, @AuthenticationPrincipal AuthPrincipal principal) {
+        return ResponseEntity.ok(
+                ApiResponse.success(taskCompletionService.undo(uid, principal.userId())));
     }
 }

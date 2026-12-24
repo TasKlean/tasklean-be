@@ -1,5 +1,6 @@
 package com.tasklean.api.domain.groupmember;
 
+import com.tasklean.api.domain.group.GroupNotifications;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditChanges;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
@@ -52,6 +53,9 @@ class MembershipClosureTest {
 
     @Spy
     private Clock clock = Clock.systemUTC();
+
+    @Mock
+    private GroupNotifications groupNotifications;
 
     @InjectMocks
     private MembershipClosure membershipClosure;

@@ -11,6 +11,7 @@ import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
+import com.tasklean.api.domain.task.TaskNotifications;
 import com.tasklean.api.domain.task.RecurrenceSchedule;
 import com.tasklean.api.domain.task.RecurrenceType;
 import com.tasklean.api.domain.task.TaskAssignmentReset;
@@ -25,6 +26,7 @@ import com.tasklean.api.domain.taskcompletion.dto.TaskHistoryQueryRequest;
 import com.tasklean.api.domain.upload.PhotoUrls;
 import com.tasklean.api.domain.upload.UploadService;
 import com.tasklean.api.domain.user.User;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -44,6 +46,8 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -71,8 +75,12 @@ class TaskCompletionServiceTest {
 
     // The real one, like the clock: it is pure logic over the task, and mocking it would leave
     // every assertion about who holds the chore after a round proving nothing.
+    @Mock
+    private TaskNotifications taskNotifications;
+
     @Spy
-    private TaskAssignmentReset assignmentReset = new TaskAssignmentReset();
+    private TaskAssignmentReset assignmentReset =
+            new TaskAssignmentReset(mock(TaskNotifications.class));
     @Mock
     private KeysetCursor keysetCursor;
     @Mock
@@ -133,6 +141,14 @@ class TaskCompletionServiceTest {
     // than part of the case.
     private void lockedWithoutSaving(Task task) {
         when(taskRepository.findForUpdateByUid(TASK_UID)).thenReturn(Optional.of(task));
+    }
+
+    // Lenient and class-wide: undoing a round resolves the caller too, so membership is now a
+    // precondition of every write path here rather than a fact each test sets up.
+    @BeforeEach
+    void callerIsMemberOfTheHousehold() {
+        lenient().when(groupMemberRepository.findByUserIdUserAndGroupIdGroup(CALLER_USER_ID, GROUP_ID))
+                .thenReturn(Optional.of(member(CALLER_MEMBER_ID)));
     }
 
     private void callerIsMember() {
@@ -637,7 +653,7 @@ class TaskCompletionServiceTest {
         when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(entry));
         when(taskCompletionRepository.save(entry)).thenReturn(entry);
 
-        TaskCompletionResponse response = taskCompletionService.undo(entryUid(99L));
+        TaskCompletionResponse response = taskCompletionService.undo(entryUid(99L), CALLER_USER_ID);
 
         // The stored due date is what makes this exact rather than a guess.
         assertThat(entry.getIsActive()).isFalse();
@@ -661,7 +677,7 @@ class TaskCompletionServiceTest {
         when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(entry));
         when(taskCompletionRepository.save(entry)).thenReturn(entry);
 
-        taskCompletionService.undo(entryUid(99L));
+        taskCompletionService.undo(entryUid(99L), CALLER_USER_ID);
 
         // Undo restores the schedule, not the assignment: the record cannot tell a round somebody
         // was given from one they picked up, so the chore goes back to whose it is.
@@ -679,7 +695,7 @@ class TaskCompletionServiceTest {
         when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(entry));
         when(taskCompletionRepository.save(entry)).thenReturn(entry);
 
-        taskCompletionService.undo(entryUid(99L));
+        taskCompletionService.undo(entryUid(99L), CALLER_USER_ID);
 
         // The chore changed hands here exactly as it does when a round is recorded, so the trail
         // must say so down this path too - undoing a cover is not a silent reassignment.
@@ -698,7 +714,7 @@ class TaskCompletionServiceTest {
 
         // Putting the anchor back to an earlier round would leave the schedule behind rounds that
         // already happened.
-        assertThatThrownBy(() -> taskCompletionService.undo(entryUid(50L)))
+        assertThatThrownBy(() -> taskCompletionService.undo(entryUid(50L), CALLER_USER_ID))
                 .isInstanceOf(BusinessRuleException.class);
         verify(taskRepository, never()).save(any());
     }
@@ -713,7 +729,7 @@ class TaskCompletionServiceTest {
 
         // An undo puts the chore back to TODO, so it would quietly bring a retired one back onto
         // every board. Refused before the newest-entry check, so nothing is written either way.
-        assertThatThrownBy(() -> taskCompletionService.undo(entryUid(99L)))
+        assertThatThrownBy(() -> taskCompletionService.undo(entryUid(99L), CALLER_USER_ID))
                 .isInstanceOf(BusinessRuleException.class);
         verify(taskRepository, never()).save(any());
         verify(taskCompletionRepository, never()).save(any());
@@ -727,7 +743,7 @@ class TaskCompletionServiceTest {
         when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(entry));
         when(taskCompletionRepository.save(entry)).thenReturn(entry);
 
-        taskCompletionService.undo(entryUid(99L));
+        taskCompletionService.undo(entryUid(99L), CALLER_USER_ID);
 
         // A completion landing in between would otherwise make this one the second-newest and move
         // the anchor backwards past it.
@@ -740,7 +756,7 @@ class TaskCompletionServiceTest {
         entry.setIsActive(false);
         when(taskCompletionRepository.findDetailedByUid(entryUid(99L))).thenReturn(Optional.of(entry));
 
-        assertThatThrownBy(() -> taskCompletionService.undo(entryUid(99L)))
+        assertThatThrownBy(() -> taskCompletionService.undo(entryUid(99L), CALLER_USER_ID))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -927,7 +943,7 @@ class TaskCompletionServiceTest {
         when(taskRepository.save(any(Task.class))).thenAnswer(i -> i.getArgument(0));
         when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(newest));
 
-        taskCompletionService.undo(entryUid(7L));
+        taskCompletionService.undo(entryUid(7L), CALLER_USER_ID);
 
         // An undone round is unreachable, so its proof must not stay a paid-for object.
         verify(uploadService).releaseCompletionPhoto("upl-1");

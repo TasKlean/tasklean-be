@@ -9,10 +9,10 @@ import static com.tasklean.api.domain.notification.catalog.ContextField.CHANGED_
 import static com.tasklean.api.domain.notification.catalog.ContextField.DEVICE;
 import static com.tasklean.api.domain.notification.catalog.ContextField.DUE_DATE;
 import static com.tasklean.api.domain.notification.catalog.ContextField.GROUP;
-import static com.tasklean.api.domain.notification.catalog.ContextField.RECURRENCE;
 import static com.tasklean.api.domain.notification.catalog.ContextField.STAKE;
 import static com.tasklean.api.domain.notification.catalog.ContextField.TARGET;
 import static com.tasklean.api.domain.notification.catalog.ContextField.TASK;
+import static com.tasklean.api.domain.notification.catalog.ContextField.TASK_COUNT;
 
 /**
  * Every notification the app raises, and everything that is true of it: what it is about, whether
@@ -43,12 +43,25 @@ public enum NotificationEvent {
             Set.of(GROUP, ACTOR, TASK, TARGET)
     ),
 
+    /**
+     * A task stopped being somebody's. Raised to whoever held it, where a holder is replaced or the
+     * task is released outright - never by a round ending, which is TASK_HANDED_BACK, and never by
+     * a membership ending, which is TASK_RELEASED. It names the previous holder rather than the new
+     * one: a notification carries one person, and this is about the person it left.
+     */
+    TASK_UNASSIGNED(
+            NotificationEntityType.TASK,
+            Set.of(RecipientRule.SELF),
+            Set.of(NotificationChannel.PUSH),
+            Set.of(GROUP, ACTOR, TASK, TARGET)
+    ),
+
     /** An assignee took a task on, so the group knows somebody is on it. */
     TASK_CLAIMED(
             NotificationEntityType.TASK,
             Set.of(RecipientRule.GROUP),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR, TASK, RECURRENCE)
+            Set.of(GROUP, ACTOR, TASK)
     ),
 
 
@@ -57,17 +70,22 @@ public enum NotificationEvent {
             NotificationEntityType.TASK,
             Set.of(RecipientRule.SELF),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, TASK, TARGET, RECURRENCE)
+            Set.of(GROUP, TASK, TARGET)
     ),
 
 
-    /** A membership ended and its tasks came loose. */
+    /**
+     * A membership ended and its tasks came loose. Raised once over all of them, naming how many
+     * and who they belonged to rather than one task - somebody can be holding twenty, and twenty
+     * notifications would bury everything else the admins have. Which tasks is a board read away.
+     */
     TASK_RELEASED(
             NotificationEntityType.TASK,
             Set.of(RecipientRule.ADMINS),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR, TASK),
-            true //the admin gets notified that the tasks were released
+            Set.of(GROUP, TARGET, TASK_COUNT),
+            // An admin who removed somebody still has to reassign what they were holding.
+            true
     ),
 
     /** A task was retired. */
@@ -91,7 +109,7 @@ public enum NotificationEvent {
             NotificationEntityType.TASK,
             Set.of(RecipientRule.SELF),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR, TASK, TARGET, DUE_DATE)
+            Set.of(GROUP, ACTOR, TASK, TARGET)
     ),
 
     /** A task is coming due soon. Raised by a sweep, so there is no actor. */
@@ -117,7 +135,7 @@ public enum NotificationEvent {
             NotificationEntityType.TASK_COMPLETION,
             Set.of(RecipientRule.STAKE),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR, TASK, STAKE, DUE_DATE)
+            Set.of(GROUP, ACTOR, TASK, STAKE)
     ),
 
     /** A round was skipped. */
@@ -125,7 +143,7 @@ public enum NotificationEvent {
             NotificationEntityType.TASK_COMPLETION,
             Set.of(RecipientRule.STAKE),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR, TASK, STAKE, DUE_DATE)
+            Set.of(GROUP, ACTOR, TASK, STAKE)
     ),
 
 
@@ -142,17 +160,23 @@ public enum NotificationEvent {
             NotificationEntityType.TASK_COMPLETION,
             Set.of(RecipientRule.STAKE),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR, TASK, STAKE, DUE_DATE)
+            Set.of(GROUP, ACTOR, TASK, STAKE)
     ),
 
     // ---------- GROUP ----------
+    // None of these declares ACTOR, and neither does a membership event somebody else causes. A
+    // platform admin reaches every one of them from outside the group - adding a member is
+    // SUPER_ADMIN only - so there is no acting membership to name, and a declared field that is
+    // absent is dropped. The producer still fills it whenever the caller is a member themselves.
+    // MEMBER_JOINED and MEMBER_LEFT are the exception: the actor there is the subject, who is a
+    // member by definition.
 
     /** The group was renamed, or its photo changed. */
     GROUP_UPDATED(
             NotificationEntityType.GROUP,
             Set.of(RecipientRule.GROUP),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR, CHANGED_FIELDS)
+            Set.of(GROUP, CHANGED_FIELDS)
     ),
 
     /** The invite code was rotated, so the old one has stopped working. */
@@ -160,7 +184,7 @@ public enum NotificationEvent {
             NotificationEntityType.GROUP,
             Set.of(RecipientRule.ADMINS),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR)
+            Set.of(GROUP)
     ),
 
     /** The group was deleted, so everybody's tasks in it are gone. */
@@ -168,7 +192,7 @@ public enum NotificationEvent {
             NotificationEntityType.GROUP,
             Set.of(RecipientRule.GROUP),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR)
+            Set.of(GROUP)
     ),
 
     // ---------- GROUP_MEMBER ----------
@@ -186,7 +210,7 @@ public enum NotificationEvent {
             NotificationEntityType.GROUP_MEMBER,
             Set.of(RecipientRule.SELF, RecipientRule.GROUP),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR, TARGET)
+            Set.of(GROUP, TARGET)
     ),
 
     /** Somebody left of their own accord. */
@@ -197,12 +221,18 @@ public enum NotificationEvent {
             Set.of(GROUP, ACTOR, TARGET)
     ),
 
-    /** An admin removed somebody. */
+    /**
+     * An admin removed somebody. The only event that reaches a membership which has already ended:
+     * being removed is the one piece of group news the person removed cannot learn any other way,
+     * and by the time the dispatch runs they are off the roster every other rule is drawn from.
+     */
     MEMBER_REMOVED(
             NotificationEntityType.GROUP_MEMBER,
             Set.of(RecipientRule.SELF, RecipientRule.GROUP),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR, TARGET)
+            Set.of(GROUP, TARGET),
+            false,
+            true
     ),
 
     /** Somebody was promoted or demoted. */
@@ -210,7 +240,7 @@ public enum NotificationEvent {
             NotificationEntityType.GROUP_MEMBER,
             Set.of(RecipientRule.SELF),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR, TARGET)
+            Set.of(GROUP, TARGET)
     ),
 
     /** The longest-standing survivor inherited the group, without asking for it. */
@@ -226,7 +256,7 @@ public enum NotificationEvent {
             NotificationEntityType.GROUP_MEMBER,
             Set.of(RecipientRule.SELF, RecipientRule.GROUP),
             Set.of(NotificationChannel.PUSH),
-            Set.of(GROUP, ACTOR, TARGET)
+            Set.of(GROUP, TARGET)
     ),
 
     // ---------- ACCOUNT ----------
@@ -295,6 +325,11 @@ public enum NotificationEvent {
     /** Whether a failed publish fails the request that raised the event. */
     private final boolean failsRequest;
 
+    // True for MEMBER_REMOVED alone. Every recipient rule is drawn from the group's active roster,
+    // so an event about a membership that has just ended cannot otherwise reach its own subject.
+    /** Whether the target is notified even though their membership has already ended. */
+    private final boolean reachesDepartedSubject;
+
     NotificationEvent(NotificationEntityType entity, Set<RecipientRule> recipients,
                       Set<NotificationChannel> defaultChannels, Set<ContextField> context) {
         this(entity, recipients, defaultChannels, context, false);
@@ -303,6 +338,13 @@ public enum NotificationEvent {
     NotificationEvent(NotificationEntityType entity, Set<RecipientRule> recipients,
                       Set<NotificationChannel> defaultChannels, Set<ContextField> context,
                       boolean includeActor) {
+        this(entity, recipients, defaultChannels, context, includeActor, false);
+    }
+
+    NotificationEvent(NotificationEntityType entity, Set<RecipientRule> recipients,
+                      Set<NotificationChannel> defaultChannels, Set<ContextField> context,
+                      boolean includeActor, boolean reachesDepartedSubject) {
+        this.reachesDepartedSubject = reachesDepartedSubject;
         this.entity = entity;
         this.notificationClass = NotificationClass.USER;
         this.recipients = recipients;
@@ -327,6 +369,7 @@ public enum NotificationEvent {
         this.context = context;
         this.includeActor = true;
         this.failsRequest = failsRequest;
+        this.reachesDepartedSubject = false;
     }
 
     /**

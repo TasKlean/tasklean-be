@@ -133,6 +133,60 @@ class NotificationDispatcherTest {
                 .endpoint("https://push.example.com/" + uid).p256dh("p256dh").auth("auth").build();
     }
 
+    @Test
+    void dispatch_somebodyRemoved_reachesThemEvenThoughTheyAreOffTheRoster() {
+        GroupMember departed = member(9L);
+        departed.setIsActive(false);
+        rosterIs(member(1L));
+        when(groupMemberRepository.findWithUserByUid("gm-9")).thenReturn(Optional.of(departed));
+
+        notificationDispatcher.dispatch(NotificationMessage.of(NotificationEvent.MEMBER_REMOVED,
+                NotificationContext.builder().groupUid("grp-1").groupName("Apartment 4B")
+                        .targetMemberUid("gm-9").targetName("Bob").build()));
+
+        // Every rule is drawn from the active roster, which they left the moment it happened - so
+        // without the exception the one person who cannot learn this any other way is the only one
+        // not told.
+        ArgumentCaptor<List<User>> told = ArgumentCaptor.captor();
+        verify(notificationRecorder).record(told.capture(), any(), any());
+        assertThat(told.getValue()).extracting(User::getUid).contains("usr-9");
+    }
+
+    @Test
+    void dispatch_anEventAboutSomebodyStillInTheGroup_doesNotGoLookingOffTheRoster() {
+        GroupMember target = member(2L);
+        rosterIs(member(1L), target);
+
+        notificationDispatcher.dispatch(NotificationMessage.of(NotificationEvent.MEMBER_REMOVED,
+                NotificationContext.builder().groupUid("grp-1").groupName("Apartment 4B")
+                        .targetMemberUid("gm-2").targetName("Bob").build()));
+
+        // The roster already has them, so the extra query is not made at all.
+        verify(groupMemberRepository, never()).findWithUserByUid(any());
+    }
+
+    @Test
+    void dispatch_aDepartedSubjectFromAnotherGroup_isNotTold() {
+        GroupMember outsider = GroupMember.builder().idGroupMember(99L).uid("gm-99")
+                .isActive(false)
+                .group(Group.builder().idGroup(77L).uid("grp-other").name("Flat 9").build())
+                .user(User.builder().idUser(99L).uid("usr-99").name("Outsider")
+                        .email("outsider@tasklean.app").build())
+                .build();
+        rosterIs(member(1L));
+        when(groupMemberRepository.findWithUserByUid("gm-99")).thenReturn(Optional.of(outsider));
+
+        notificationDispatcher.dispatch(NotificationMessage.of(NotificationEvent.MEMBER_REMOVED,
+                NotificationContext.builder().groupUid("grp-1").groupName("Apartment 4B")
+                        .targetMemberUid("gm-99").targetName("Outsider").build()));
+
+        // The lookup is unfiltered by group, so without the check a uid from another household
+        // would be notified about this one.
+        ArgumentCaptor<List<User>> told = ArgumentCaptor.captor();
+        verify(notificationRecorder).record(told.capture(), any(), any());
+        assertThat(told.getValue()).extracting(User::getUid).doesNotContain("usr-99");
+    }
+
     private static NotificationContext assignedTo(String targetUid, String actorUid) {
         return NotificationContext.builder()
                 .groupUid("grp-1").groupName("Apartment 4B")

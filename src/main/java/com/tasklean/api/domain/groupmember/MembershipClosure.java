@@ -5,6 +5,7 @@ import com.tasklean.api.domain.auditlog.AuditChanges;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.group.Group;
+import com.tasklean.api.domain.group.GroupNotifications;
 import com.tasklean.api.domain.group.GroupService;
 import com.tasklean.api.domain.task.TaskAssignmentRelease;
 import com.tasklean.api.domain.user.User;
@@ -34,6 +35,7 @@ public class MembershipClosure {
     private final GroupMemberRepository groupMemberRepository;
     private final GroupService groupService;
     private final TaskAssignmentRelease taskAssignmentRelease;
+    private final GroupNotifications groupNotifications;
     private final AuditLogService auditLogService;
     private final Clock clock;
 
@@ -84,6 +86,11 @@ public class MembershipClosure {
         groupMemberRepository.save(membership);
         // Same reason as the ordinary removal path: nothing may still read as theirs to do.
         taskAssignmentRelease.releaseFor(membership);
+        if (left) {
+            groupNotifications.memberLeft(membership);
+        } else {
+            groupNotifications.memberRemoved(membership, membership.getRemovedBy());
+        }
         auditLogService.recordEvent(AuditEntityType.GROUP_MEMBER, membership.getIdGroupMember(),
                 left ? AuditAction.MEMBER_LEFT : AuditAction.MEMBER_REMOVED,
                 "Membership ended with the account's closure", membership.getGroup());
@@ -116,6 +123,8 @@ public class MembershipClosure {
         auditLogService.recordEvent(AuditEntityType.GROUP_MEMBER, heir.getIdGroupMember(),
                 AuditAction.ROLE_CHANGED, "Inherited group admin when the last admin's account closed",
                 group, changes);
+        // No actor: nobody chose this, it followed from the last admin's account closing.
+        groupNotifications.memberInheritedAdmin(heir);
     }
 
     // Attribution points at a membership, not a user, so a caller who is not a member of the group

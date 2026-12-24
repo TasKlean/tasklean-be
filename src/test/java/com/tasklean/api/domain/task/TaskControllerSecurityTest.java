@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -195,7 +196,7 @@ class TaskControllerSecurityTest {
     @Test
     void archiveTask_householdAdmin_ok() throws Exception {
         taskAuthoredBy(9L, GroupRole.GROUP_ADMIN);
-        when(taskService.archiveTask(TASK_UID)).thenReturn(new TaskResponse());
+        when(taskService.archiveTask(eq(TASK_UID), any())).thenReturn(new TaskResponse());
 
         mockMvc.perform(post("/api/tasks/{uid}/archive", TASK_UID).with(as(UserRole.USER)))
                 .andExpect(status().isOk());

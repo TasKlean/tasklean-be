@@ -8,6 +8,7 @@ import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.task.RecurrenceSchedule;
 import com.tasklean.api.domain.task.RecurrenceType;
 import com.tasklean.api.domain.task.TaskAssignmentReset;
+import com.tasklean.api.domain.task.TaskNotifications;
 import com.tasklean.api.domain.task.Task;
 import com.tasklean.api.domain.task.TaskRepository;
 import com.tasklean.api.domain.task.TaskStatus;
@@ -51,6 +52,7 @@ public class TaskMissSweeper {
     private final TaskCompletionRepository taskCompletionRepository;
     private final RecurrenceSchedule recurrenceSchedule;
     private final TaskAssignmentReset assignmentReset;
+    private final TaskNotifications taskNotifications;
     private final AuditLogService auditLogService;
     private final TaskSweepProperties properties;
     private final Clock clock;
@@ -63,6 +65,7 @@ public class TaskMissSweeper {
                            TaskCompletionRepository taskCompletionRepository,
                            RecurrenceSchedule recurrenceSchedule,
                            TaskAssignmentReset assignmentReset,
+                           TaskNotifications taskNotifications,
                            AuditLogService auditLogService,
                            TaskSweepProperties properties,
                            Clock clock,
@@ -71,6 +74,7 @@ public class TaskMissSweeper {
         this.taskCompletionRepository = taskCompletionRepository;
         this.recurrenceSchedule = recurrenceSchedule;
         this.assignmentReset = assignmentReset;
+        this.taskNotifications = taskNotifications;
         this.auditLogService = auditLogService;
         this.properties = properties;
         this.clock = clock;
@@ -120,12 +124,15 @@ public class TaskMissSweeper {
                     task.getIdTask(), due)) {
                 // Written before the hand-back below, which clears the field it reads:
                 // attributed after it, a miss would name whoever comes next, not who let it pass.
-                taskCompletionRepository.save(missFor(task, due));
+                TaskCompletion missed = taskCompletionRepository.save(missFor(task, due));
                 // One entry per round, as the history keeps one row per round: a reader has to see
                 // that three went by, and the round each one names is what tells them apart.
                 auditLogService.recordEvent(AuditEntityType.TASK, task.getIdTask(),
                         AuditAction.TASK_MISSED, "Task \"" + task.getName() + "\" missed",
                         task.getGroup(), AuditChanges.create().value("dueDate", due));
+                // Raised here, before the hand-back below clears the assignee: the stake set has
+                // to name whoever was on the hook for the round, not whoever gets the next one.
+                taskNotifications.roundMissed(missed);
                 written++;
             }
             // A round ending hands the chore back however it ended, so a missed one goes to its

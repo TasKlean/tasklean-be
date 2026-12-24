@@ -38,6 +38,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Turns one raised event into who hears about it and on which channels: reads the catalog, resolves
@@ -105,7 +106,8 @@ public class NotificationDispatcher {
 
         List<GroupMember> roster =
                 groupMemberRepository.findByGroupIdGroupAndIsActiveTrue(group.get().getIdGroup());
-        List<GroupMember> recipients = recipientResolver.resolve(event, context, roster);
+        List<GroupMember> recipients = recipientResolver.resolve(
+                event, context, withDepartedSubject(event, context, group.get(), roster));
         if (recipients.isEmpty()) {
             log.debug("Notification reached nobody: event={} group={}",
                     event.name(), context.groupUid());
@@ -202,6 +204,43 @@ public class NotificationDispatcher {
         return userSettingsRepository.findByUserIdUser(user.getIdUser())
                 .map(UserSettings::getLocale)
                 .orElse(UserSettings.DEFAULT_LOCALE);
+    }
+
+    /**
+     * The roster the recipient rules are drawn from, with the departed subject added for the one
+     * event that declares it needs them.
+     *
+     * <p>Every rule narrows the group's <em>active</em> memberships, so an event about a membership
+     * that has just ended cannot otherwise reach its own subject - the person being removed is the
+     * only one on the roster at the moment it happens and off it by the time this runs. The
+     * exception is deliberately per event rather than per rule: widening {@code SELF} itself would
+     * let every event carrying it reach somebody who has left.
+     *
+     * @param event   the event being dispatched
+     * @param context the occurrence, naming the target
+     * @param group   the group the event belongs to
+     * @param roster  the group's active memberships
+     * @return the roster, plus the subject where the event reaches a departed one
+     */
+    private List<GroupMember> withDepartedSubject(NotificationEvent event,
+                                                  NotificationContext context, Group group,
+                                                  List<GroupMember> roster) {
+        if (!event.isReachesDepartedSubject() || context.targetMemberUid() == null
+                || roster.stream().anyMatch(m -> context.targetMemberUid().equals(m.getUid()))) {
+            return roster;
+        }
+
+        Optional<GroupMember> departed =
+                groupMemberRepository.findWithUserByUid(context.targetMemberUid());
+        // The group has to match, or a uid from another household would be notified about this one.
+        if (departed.isEmpty()
+                || !group.getIdGroup().equals(departed.get().getGroup().getIdGroup())) {
+            log.warn("Departed subject not found for its group: event={} member={}",
+                    event.name(), context.targetMemberUid());
+            return roster;
+        }
+
+        return Stream.concat(roster.stream(), departed.stream()).toList();
     }
 
     // One query for the whole fan-out rather than one per recipient, however many there are. The

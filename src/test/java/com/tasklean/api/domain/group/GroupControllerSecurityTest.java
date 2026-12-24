@@ -374,7 +374,7 @@ class GroupControllerSecurityTest {
     @Test
     void rotateInviteCode_groupAdmin_ok() throws Exception {
         callerIsMemberWithRole(GroupRole.GROUP_ADMIN);
-        when(groupService.rotateInviteCode(GROUP_UID))
+        when(groupService.rotateInviteCode(eq(GROUP_UID), any()))
                 .thenReturn(GroupResponse.builder().uid(GROUP_UID).inviteCode("NEW00001").build());
 
         mockMvc.perform(post("/api/groups/{uid}/invite-code", GROUP_UID).with(as(UserRole.USER)))

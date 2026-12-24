@@ -37,6 +37,7 @@ import java.util.Set;
  * @param targetName      that person's name as it read at the time
  * @param stakeMemberUids the memberships with a claim on the task
  * @param changedFields   which fields an update moved, by their request-DTO names
+ * @param taskCount       how many tasks one event is about, where it is about several
  * @param deviceName      the device an account notice is about, as the sign-in reported it
  * @param ipAddress       the address that device signed in from; null when it could not be read
  */
@@ -59,6 +60,9 @@ public record NotificationContext(
         String targetName,
         Set<String> stakeMemberUids,
         List<String> changedFields,
+        // One event covers several tasks rather than one each: a departing member can be holding
+        // twenty, and twenty notifications would bury everything else the admins have.
+        Integer taskCount,
         // Kept rather than held back, and consistent with the audit trail, which keeps an address
         // and shows it only to the subject - a notification being self-scoped, so is this.
         String deviceName,
@@ -95,6 +99,9 @@ public record NotificationContext(
         }
         if (changedFields != null && !changedFields.isEmpty()) {
             filled.add(ContextField.CHANGED_FIELDS);
+        }
+        if (taskCount != null) {
+            filled.add(ContextField.TASK_COUNT);
         }
         if (deviceName != null) {
             filled.add(ContextField.DEVICE);

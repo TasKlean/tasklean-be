@@ -82,6 +82,11 @@
           },
           "description": "Which fields an update moved, by their request-DTO names. Names only - a value is never carried here."
         },
+        "taskCount": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many tasks one event is about, where it covers several rather than one. Present on TASK_RELEASED, which names no single task."
+        },
         "deviceName": {
           "type": "string",
           "description": "The device an account notice is about, as the sign-in reported it."

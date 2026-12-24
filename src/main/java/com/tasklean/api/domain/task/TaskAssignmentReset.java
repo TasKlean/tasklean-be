@@ -1,6 +1,7 @@
 package com.tasklean.api.domain.task;
 
 import com.tasklean.api.domain.groupmember.GroupMember;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.Objects;
@@ -14,7 +15,10 @@ import java.util.Objects;
  * writing off one nobody did - and a chore must come back the same way down both.
  */
 @Component
+@RequiredArgsConstructor
 public class TaskAssignmentReset {
+
+    private final TaskNotifications taskNotifications;
 
     /**
      * Hands the chore back to its default assignee, which may be nobody at all.
@@ -26,7 +30,15 @@ public class TaskAssignmentReset {
         Long outgoing = idOf(task.getAssignedTo());
         GroupMember owner = task.getDefaultAssignee();
         task.setAssignedTo(owner);
-        return !Objects.equals(outgoing, idOf(owner));
+        boolean changedHands = !Objects.equals(outgoing, idOf(owner));
+        // Told here rather than by each caller, for the reason the hand-back itself lives here:
+        // every path that ends one must hand the chore back the same way, this one included. Only
+        // where somebody is waiting at the other end - a chore handed back to nobody is news to
+        // nobody, and the event names a person.
+        if (changedHands && owner != null) {
+            taskNotifications.handedBack(task, owner);
+        }
+        return changedHands;
     }
 
     // Compared by id: two loads of one row are not the same object, so comparing the entities

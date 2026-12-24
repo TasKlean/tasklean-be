@@ -9,6 +9,7 @@ import com.tasklean.api.domain.auditlog.AuditChanges;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.group.Group;
+import com.tasklean.api.domain.group.GroupNotifications;
 import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.groupmember.dto.GroupMemberRequest;
 import com.tasklean.api.domain.groupmember.dto.GroupMemberResponse;
@@ -41,6 +42,7 @@ public class GroupMemberService {
     private final UserRepository userRepository;
     private final GroupRepository groupRepository;
     private final TaskAssignmentRelease taskAssignmentRelease;
+    private final GroupNotifications groupNotifications;
     private final AuditLogService auditLogService;
     private final Clock clock;
 
@@ -117,6 +119,11 @@ public class GroupMemberService {
                         .build());
 
         GroupMember saved = groupMemberRepository.save(member);
+        if (readmitted) {
+            groupNotifications.memberReadmitted(saved, addedBy);
+        } else {
+            groupNotifications.memberAdded(saved, addedBy);
+        }
         log.info("Group member added: memberUid={} groupUid={} readmitted={}",
                 saved.getUid(), groupUid, readmitted);
         auditLogService.recordEvent(AuditEntityType.GROUP_MEMBER, saved.getIdGroupMember(), AuditAction.MEMBER_ADDED,
@@ -141,14 +148,17 @@ public class GroupMemberService {
     /**
      * Changes a member's role within their group (an authorization-relevant change).
      *
-     * @param memberUid the membership's public UID
-     * @param role      the new role
+     * @param memberUid    the membership's public UID
+     * @param role         the new role
+     * @param callerUserId the acting user, named as the actor on the notification when they are a
+     *                     member of the group themselves
      * @return the updated membership
      * @throws ResourceNotFoundException if no membership has that UID, or it is no longer active
      * @throws BusinessRuleException     if this would demote the group's last admin
      */
     @Transactional
-    public GroupMemberResponse updateMemberRole(String memberUid, GroupRole role) {
+    public GroupMemberResponse updateMemberRole(String memberUid, GroupRole role,
+                                                Long callerUserId) {
         GroupMember member = requireActiveMembership(memberUid);
 
         if (member.getRole() == GroupRole.GROUP_ADMIN && role != GroupRole.GROUP_ADMIN
@@ -163,6 +173,8 @@ public class GroupMemberService {
         GroupMember saved = groupMemberRepository.save(member);
         auditLogService.recordEvent(AuditEntityType.GROUP_MEMBER, saved.getIdGroupMember(), AuditAction.ROLE_CHANGED,
                 "Role changed to " + role, saved.getGroup(), changes);
+        groupNotifications.memberRoleChanged(saved,
+                actingMember(callerUserId, saved.getGroup().getIdGroup()));
         return GroupMemberResponse.from(saved);
     }
 
@@ -181,7 +193,13 @@ public class GroupMemberService {
     public boolean removeMember(String memberUid, Long callerUserId) {
         GroupMember member = requireActiveMembership(memberUid);
         boolean left = member.getUser().getIdUser().equals(callerUserId);
-        deactivate(member, left ? member : actingMember(callerUserId, member.getGroup().getIdGroup()));
+        GroupMember endedBy = left ? member : actingMember(callerUserId, member.getGroup().getIdGroup());
+        deactivate(member, endedBy);
+        if (left) {
+            groupNotifications.memberLeft(member);
+        } else {
+            groupNotifications.memberRemoved(member, endedBy);
+        }
         log.info("Group member {}: memberUid={} groupUid={}", left ? "left" : "removed",
                 memberUid, member.getGroup().getUid());
         auditLogService.recordEvent(AuditEntityType.GROUP_MEMBER, member.getIdGroupMember(),

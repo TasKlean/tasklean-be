@@ -107,6 +107,10 @@ services:
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
       # Must be byte-identical to the API's, or every message dead-letters.
       NOTIFICATION_ENC_KEY: ${NOTIFICATION_ENC_KEY:-dGFza2xlYW4tZGV2LW9ubHktbm90aWYta2V5LTMyYnk=}
+      # The private half of the VAPID pair; the API serves the public half from
+      # application-dev.properties. A mismatched pair is refused by the push service, not by us.
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-iBgddhgk2En9jqvL_RejnOz4qj8e2sABrgzhoXQosyA}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:support@tasklean.app}
     # Healthcheck is in its Dockerfile. No port published: its default is 8080, the API's too.
     stop_grace_period: 30s
 

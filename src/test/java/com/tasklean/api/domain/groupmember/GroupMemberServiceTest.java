@@ -1,5 +1,6 @@
 package com.tasklean.api.domain.groupmember;
 
+import com.tasklean.api.domain.group.GroupNotifications;
 import com.tasklean.api.common.exception.BusinessRuleException;
 import com.tasklean.api.common.exception.DuplicateResourceException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
@@ -30,6 +31,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -55,6 +57,9 @@ class GroupMemberServiceTest {
 
     @Spy
     private Clock clock = Clock.systemUTC();
+
+    @Mock
+    private GroupNotifications groupNotifications;
 
     @InjectMocks
     private GroupMemberService groupMemberService;
@@ -269,7 +274,7 @@ class GroupMemberServiceTest {
         // holds, and a rejoin resets the role anyway, so the write was pure noise.
         stubMembership(member(GroupRole.GROUP_MEMBER, false));
 
-        assertThatThrownBy(() -> groupMemberService.updateMemberRole(MEMBER_UID, GroupRole.GROUP_ADMIN))
+        assertThatThrownBy(() -> groupMemberService.updateMemberRole(MEMBER_UID, GroupRole.GROUP_ADMIN, USER_ID))
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(groupMemberRepository, never()).save(any());
     }
@@ -397,6 +402,46 @@ class GroupMemberServiceTest {
     }
 
     @Test
+    void removeMember_ownMembership_tellsTheGroupTheyLeft() {
+        GroupMember member = member(GroupRole.GROUP_MEMBER, true);
+        stubMembership(member);
+
+        groupMemberService.removeMember(MEMBER_UID, USER_ID);
+
+        // One state change, two events: leaving and being removed are not the same thing to read
+        // about, and only the caller knows which happened.
+        verify(groupNotifications).memberLeft(member);
+        verify(groupNotifications, never()).memberRemoved(any(), any());
+    }
+
+    @Test
+    void removeMember_somebodyElse_tellsThemAndTheGroup() {
+        GroupMember member = member(GroupRole.GROUP_MEMBER, true);
+        stubMembership(member);
+
+        groupMemberService.removeMember(MEMBER_UID, OTHER_USER_ID);
+
+        verify(groupNotifications).memberRemoved(eq(member), any());
+        verify(groupNotifications, never()).memberLeft(any());
+    }
+
+    @Test
+    void addMember_formerMember_isAnnouncedAsAReadmissionRatherThanAnArrival() {
+        stubGroup();
+        GroupMember left = member(GroupRole.GROUP_MEMBER, false);
+        left.setDateLeft(LocalDateTime.now(ZoneOffset.UTC));
+        when(groupMemberRepository.findByUserUidAndGroupUid(USER_UID, GROUP_UID))
+                .thenReturn(Optional.of(left));
+        when(userRepository.findByUidAndIsActiveTrue(USER_UID)).thenReturn(Optional.of(user()));
+        when(groupMemberRepository.save(any(GroupMember.class))).thenAnswer(i -> i.getArgument(0));
+
+        groupMemberService.addMember(request(GroupRole.GROUP_ADMIN), USER_ID);
+
+        verify(groupNotifications).memberReadmitted(eq(left), any());
+        verify(groupNotifications, never()).memberAdded(any(), any());
+    }
+
+    @Test
     void addMember_formerMember_isReadmittedOnTheirOriginalRow() {
         stubGroup();
         GroupMember left = member(GroupRole.GROUP_MEMBER, false);
@@ -470,7 +515,7 @@ class GroupMemberServiceTest {
         stubMembership(member(GroupRole.GROUP_ADMIN, true));
         stubAdminCount(1L);
 
-        assertThatThrownBy(() -> groupMemberService.updateMemberRole(MEMBER_UID, GroupRole.GROUP_MEMBER))
+        assertThatThrownBy(() -> groupMemberService.updateMemberRole(MEMBER_UID, GroupRole.GROUP_MEMBER, USER_ID))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("at least one admin");
         verify(groupMemberRepository, never()).save(any());
@@ -483,7 +528,7 @@ class GroupMemberServiceTest {
         stubAdminCount(2L);
         when(groupMemberRepository.save(any(GroupMember.class))).thenAnswer(i -> i.getArgument(0));
 
-        groupMemberService.updateMemberRole(MEMBER_UID, GroupRole.GROUP_MEMBER);
+        groupMemberService.updateMemberRole(MEMBER_UID, GroupRole.GROUP_MEMBER, USER_ID);
 
         assertThat(member.getRole()).isEqualTo(GroupRole.GROUP_MEMBER);
     }
@@ -494,7 +539,7 @@ class GroupMemberServiceTest {
         stubMembership(member);
         when(groupMemberRepository.save(any(GroupMember.class))).thenAnswer(i -> i.getArgument(0));
 
-        groupMemberService.updateMemberRole(MEMBER_UID, GroupRole.GROUP_ADMIN);
+        groupMemberService.updateMemberRole(MEMBER_UID, GroupRole.GROUP_ADMIN, USER_ID);
 
         assertThat(member.getRole()).isEqualTo(GroupRole.GROUP_ADMIN);
         ArgumentCaptor<AuditChanges> changes = ArgumentCaptor.forClass(AuditChanges.class);

@@ -22,6 +22,7 @@ import java.util.List;
 public class TaskAssignmentRelease {
 
     private final TaskRepository taskRepository;
+    private final TaskNotifications taskNotifications;
 
     /**
      * Unassigns every task the membership is still expected to do, leaving them in the household's
@@ -47,6 +48,9 @@ public class TaskAssignmentRelease {
             taskRepository.save(task);
         }
         if (!assigned.isEmpty()) {
+            // One notification for the lot, not one per task - an admin reassigning them opens the
+            // board anyway, and somebody holding twenty would otherwise bury the rest of the list.
+            taskNotifications.released(membership.getGroup(), membership, assigned.size());
             // No audit entry of its own: nobody chose this, and the entry for the membership
             // ending already says why every one of these came loose.
             log.info("Tasks unassigned with the membership: memberUid={} tasks={}",

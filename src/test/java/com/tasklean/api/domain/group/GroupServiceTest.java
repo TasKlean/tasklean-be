@@ -33,6 +33,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -67,6 +68,9 @@ class GroupServiceTest {
 
     @Spy
     private Clock clock = Clock.systemUTC();
+
+    @Mock
+    private GroupNotifications groupNotifications;
 
     @InjectMocks
     private GroupService groupService;
@@ -297,6 +301,38 @@ class GroupServiceTest {
     }
 
     @Test
+    void joinByInviteCode_newMember_tellsTheGroupSomebodyJoined() {
+        Group g = group();
+        when(groupRepository.findByInviteCode("JOIN1234")).thenReturn(Optional.of(g));
+        when(groupMemberRepository.findByUserIdUserAndGroupIdGroup(1L, 10L)).thenReturn(Optional.empty());
+        when(userRepository.getReferenceById(1L)).thenReturn(User.builder().idUser(1L).build());
+        when(groupMemberRepository.save(any(GroupMember.class))).thenAnswer(i -> i.getArgument(0));
+
+        groupService.joinByInviteCode("JOIN1234", 1L);
+
+        verify(groupNotifications).memberJoined(any());
+        verify(groupNotifications, never()).memberReadmitted(any(), any());
+    }
+
+    @Test
+    void joinByInviteCode_formerMember_readsAsAReadmissionRatherThanAnArrival() {
+        Group g = group();
+        GroupMember left = GroupMember.builder().idGroupMember(5L).uid("gm-5").group(g)
+                .user(User.builder().idUser(1L).build()).isActive(false).build();
+        when(groupRepository.findByInviteCode("JOIN1234")).thenReturn(Optional.of(g));
+        when(groupMemberRepository.findByUserIdUserAndGroupIdGroup(1L, 10L))
+                .thenReturn(Optional.of(left));
+        when(groupMemberRepository.save(any(GroupMember.class))).thenAnswer(i -> i.getArgument(0));
+
+        groupService.joinByInviteCode("JOIN1234", 1L);
+
+        // The same act as an admin adding them back, so it reads the same way to the group - and
+        // the joiner is the actor either way, so they hear nothing themselves.
+        verify(groupNotifications).memberReadmitted(eq(left), eq(left));
+        verify(groupNotifications, never()).memberJoined(any());
+    }
+
+    @Test
     void joinByInviteCode_lowercaseCode_stillJoins() {
         Group g = group();
         when(groupRepository.findByInviteCode("JOIN1234")).thenReturn(Optional.of(g));
@@ -401,7 +437,7 @@ class GroupServiceTest {
         when(groupRepository.existsByInviteCode(any())).thenReturn(false);
         when(groupRepository.save(any(Group.class))).thenAnswer(i -> i.getArgument(0));
 
-        GroupResponse rotated = groupService.rotateInviteCode("grp-1");
+        GroupResponse rotated = groupService.rotateInviteCode("grp-1", 1L);
 
         assertThat(rotated.getInviteCode())
                 .isNotNull()
@@ -414,7 +450,7 @@ class GroupServiceTest {
     @Test
     void rotateInviteCode_missing_throws() {
         when(groupRepository.findByUidAndIsActiveTrue("nope")).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> groupService.rotateInviteCode("nope"))
+        assertThatThrownBy(() -> groupService.rotateInviteCode("nope", 1L))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 

@@ -70,7 +70,7 @@ class NotificationSettingsServiceTest {
 
         assertThat(response.events())
                 .as("every configurable event is listed, so a client never needs the defaults")
-                .hasSize(24);
+                .hasSize(25);
         assertThat(response.events())
                 .filteredOn(entry -> entry.event() == NotificationEvent.TASK_ASSIGNED)
                 .singleElement()

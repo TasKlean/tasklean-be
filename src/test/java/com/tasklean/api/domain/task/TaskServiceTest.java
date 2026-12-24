@@ -9,8 +9,6 @@ import com.tasklean.api.domain.auditlog.AuditChanges;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditFieldChange;
 import com.tasklean.api.domain.auditlog.AuditLogService;
-import com.tasklean.api.domain.notification.catalog.NotificationContext;
-import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.category.Category;
 import com.tasklean.api.domain.category.CategoryRepository;
@@ -34,6 +32,7 @@ import com.tasklean.api.domain.task.dto.TaskUpdateRequest;
 import com.tasklean.api.domain.upload.PhotoUrls;
 import com.tasklean.api.domain.upload.UploadService;
 import com.tasklean.api.domain.user.User;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -59,6 +58,10 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -89,14 +92,14 @@ class TaskServiceTest {
     @Spy
     private DueDateRule dueDateRule = new DueDateRule(Clock.systemUTC());
     @Mock
+    private TaskNotifications taskNotifications;
+    @Mock
     private AuditLogService auditLogService;
     @Mock
     private UploadService uploadService;
 
     @Mock
     private PhotoUrls photoUrls;
-    @Mock
-    private NotificationHandoff notificationHandoff;
     @Spy
     private Clock clock = Clock.systemUTC();
     @InjectMocks
@@ -159,6 +162,14 @@ class TaskServiceTest {
     }
 
     // The caller as a member of the task's household, for a path that names them as the actor.
+    // Lenient and class-wide: every write path resolves the caller now, so being a member is a
+    // precondition of reaching any of them rather than a fact one test at a time sets up.
+    @BeforeEach
+    void callerIsAMemberOfTheHousehold() {
+        lenient().when(groupMemberRepository.findByUserIdUserAndGroupIdGroup(CALLER_USER_ID, GROUP_ID))
+                .thenReturn(Optional.of(member(AUTHOR_ID)));
+    }
+
     private void callerIsAMember(Task task) {
         when(groupMemberRepository.findByUserIdUserAndGroupIdGroup(CALLER_USER_ID,
                 task.getGroup().getIdGroup())).thenReturn(Optional.of(member(AUTHOR_ID)));
@@ -841,7 +852,7 @@ class TaskServiceTest {
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task()));
         savesWhatItIsGiven();
 
-        taskService.archiveTask("tsk-1");
+        taskService.archiveTask("tsk-1", CALLER_USER_ID);
 
         // Archiving is not deleting: the task leaves the board but its history still counts.
         assertThat(savedTask().getStatus()).isEqualTo(TaskStatus.ARCHIVED);
@@ -859,7 +870,7 @@ class TaskServiceTest {
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(archived));
         savesWhatItIsGiven();
 
-        taskService.archiveTask("tsk-1");
+        taskService.archiveTask("tsk-1", CALLER_USER_ID);
 
         // An empty AuditChanges writes nothing, so archiving twice leaves one entry, not two.
         assertThat(capturedChanges(AuditAction.TASK_ARCHIVED).entries()).isEmpty();
@@ -869,7 +880,7 @@ class TaskServiceTest {
     void archiveTask_deleted_isNotFound() {
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> taskService.archiveTask("tsk-1"))
+        assertThatThrownBy(() -> taskService.archiveTask("tsk-1", CALLER_USER_ID))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -877,7 +888,7 @@ class TaskServiceTest {
     void deleteTask_marksItInactive() {
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task()));
 
-        taskService.deleteTask("tsk-1");
+        taskService.deleteTask("tsk-1", CALLER_USER_ID);
 
         assertThat(savedTask().getIsActive()).isFalse();
         verify(auditLogService).recordEvent(eq(AuditEntityType.TASK), eq(1L), eq(AuditAction.DELETE),
@@ -888,7 +899,7 @@ class TaskServiceTest {
     void deleteTask_alreadyDeleted_isNotFound() {
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> taskService.deleteTask("tsk-1"))
+        assertThatThrownBy(() -> taskService.deleteTask("tsk-1", CALLER_USER_ID))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -1084,6 +1095,67 @@ class TaskServiceTest {
     }
 
     @Test
+    void updateTask_theSameHolderSentBackUnchanged_tellsNobodyItWasAssigned() {
+        Task existing = task();
+        existing.setAssignedTo(member(5L));
+        when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(existing));
+        when(groupMemberRepository.findByUid("gm-5")).thenReturn(Optional.of(member(5L)));
+        savesWhatItIsGiven();
+        TaskUpdateRequest r = updateRequest();
+        r.setName("Clean the windows");
+        r.setAssignedToUid("gm-5");
+
+        taskService.updateTask("tsk-1", r, CALLER_USER_ID);
+
+        // A PUT carries the whole task, so the holder arrives unchanged on most edits. Raising
+        // here would tell somebody their task was assigned to them every time its name was fixed.
+        verify(taskNotifications, never()).assigned(any(), any(), any());
+        verify(taskNotifications, never()).unassigned(any(), any(), any());
+        verify(taskNotifications).updated(eq(existing), any(), anyList());
+    }
+
+    @Test
+    void updateTask_theHolderMoving_tellsBothOfThem() {
+        Task existing = task();
+        existing.setAssignedTo(member(9L));
+        when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(existing));
+        when(groupMemberRepository.findByUid("gm-5")).thenReturn(Optional.of(member(5L)));
+        savesWhatItIsGiven();
+        TaskUpdateRequest r = updateRequest();
+        r.setAssignedToUid("gm-5");
+
+        taskService.updateTask("tsk-1", r, CALLER_USER_ID);
+
+        verify(taskNotifications).unassigned(eq(existing), any(), argThat(m -> "gm-9".equals(m.getUid())));
+        verify(taskNotifications).assigned(eq(existing), any(), argThat(m -> "gm-5".equals(m.getUid())));
+    }
+
+    @Test
+    void createTask_assignedToSomebody_tellsThem() {
+        callerIsAMember();
+        when(groupMemberRepository.findByUid("gm-5")).thenReturn(Optional.of(member(5L)));
+        savesWhatItIsGiven();
+        TaskCreateRequest r = createRequest();
+        r.setAssignedToUid("gm-5");
+
+        taskService.createTask(r, CALLER_USER_ID);
+
+        // A task created already belonging to somebody is as much an assignment as handing one
+        // over later, and it was the only path that said nothing.
+        verify(taskNotifications).assigned(any(), any(), argThat(m -> "gm-5".equals(m.getUid())));
+    }
+
+    @Test
+    void createTask_belongingToNobody_tellsNobody() {
+        callerIsAMember();
+        savesWhatItIsGiven();
+
+        taskService.createTask(createRequest(), CALLER_USER_ID);
+
+        verifyNoInteractions(taskNotifications);
+    }
+
+    @Test
     void assignTask_memberNamed_tellsThePersonItWasGivenTo() {
         Task task = task();
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task));
@@ -1093,15 +1165,13 @@ class TaskServiceTest {
 
         taskService.assignTask("tsk-1", assignTo("gm-5"), CALLER_USER_ID);
 
-        ArgumentCaptor<NotificationContext> context =
-                ArgumentCaptor.forClass(NotificationContext.class);
-        verify(notificationHandoff).raiseGroupNotification(eq(NotificationEvent.TASK_ASSIGNED), context.capture());
-        assertThat(context.getValue().targetMemberUid()).isEqualTo("gm-5");
+        verify(taskNotifications).assigned(eq(task), any(), argThat(m -> "gm-5".equals(m.getUid())));
     }
 
     @Test
-    void assignTask_memberNamed_snapshotsWhatTheNotificationIsAbout() {
+    void assignTask_takenOffSomebody_tellsThemItIsNoLongerTheirs() {
         Task task = task();
+        task.setAssignedTo(member(9L));
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task));
         when(groupMemberRepository.findByUid("gm-5")).thenReturn(Optional.of(member(5L)));
         callerIsAMember(task);
@@ -1109,18 +1179,13 @@ class TaskServiceTest {
 
         taskService.assignTask("tsk-1", assignTo("gm-5"), CALLER_USER_ID);
 
-        // The names travel with the event, so renaming the task later cannot rewrite what
-        // somebody already received.
-        ArgumentCaptor<NotificationContext> context =
-                ArgumentCaptor.forClass(NotificationContext.class);
-        verify(notificationHandoff).raiseGroupNotification(any(), context.capture());
-        assertThat(context.getValue().taskName()).isEqualTo("Clean");
-        assertThat(context.getValue().groupUid()).isEqualTo("grp-1");
-        assertThat(context.getValue().actorMemberUid()).isEqualTo("gm-" + AUTHOR_ID);
+        // Both halves, to different people: whoever has it now, and whoever had it before.
+        verify(taskNotifications).unassigned(eq(task), any(), argThat(m -> "gm-9".equals(m.getUid())));
+        verify(taskNotifications).assigned(eq(task), any(), argThat(m -> "gm-5".equals(m.getUid())));
     }
 
     @Test
-    void assignTask_noMemberNamed_tellsNobody() {
+    void assignTask_noMemberNamed_tellsOnlyWhoeverHadIt() {
         Task task = task();
         task.setAssignedTo(member(AUTHOR_ID));
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task));
@@ -1129,8 +1194,10 @@ class TaskServiceTest {
 
         taskService.assignTask("tsk-1", assignTo(null), CALLER_USER_ID);
 
-        // Releasing a task names nobody, so there is nobody it happened to.
-        verify(notificationHandoff, never()).raiseGroupNotification(any(), any());
+        // A release names nobody to give it to, so there is nobody to tell it is theirs - but the
+        // person it was taken from is still owed the other half.
+        verify(taskNotifications).unassigned(eq(task), any(), any());
+        verify(taskNotifications, never()).assigned(any(), any(), any());
     }
 
     @Test
@@ -1143,7 +1210,7 @@ class TaskServiceTest {
         assertThatThrownBy(() -> taskService.assignTask("tsk-1", assignTo("gm-outside"), CALLER_USER_ID))
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(taskRepository, never()).save(any());
-        verify(notificationHandoff, never()).raiseGroupNotification(any(), any());
+        verifyNoInteractions(taskNotifications);
     }
 
     @Test
@@ -1159,7 +1226,7 @@ class TaskServiceTest {
         task.setPhotoUid("upl-1");
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task));
 
-        taskService.deleteTask("tsk-1");
+        taskService.deleteTask("tsk-1", CALLER_USER_ID);
 
         // Nothing reads a deleted chore's picture again, so the object should not stay paid for.
         verify(uploadService).releaseTaskPhoto(task);

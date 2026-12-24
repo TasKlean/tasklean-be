@@ -7,9 +7,6 @@ import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditChanges;
-import com.tasklean.api.domain.notification.catalog.NotificationContext;
-import com.tasklean.api.domain.notification.catalog.NotificationEvent;
-import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.upload.PhotoUrls;
@@ -47,6 +44,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -66,6 +64,7 @@ public class TaskService {
     private final TaskRepository taskRepository;
     private final GroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
+    private final TaskNotifications taskNotifications;
     private final CategoryRepository categoryRepository;
     private final TagRepository tagRepository;
     private final TaskTagRepository taskTagRepository;
@@ -77,7 +76,6 @@ public class TaskService {
     private final UploadService uploadService;
     private final PhotoUrls photoUrls;
     private final Clock clock;
-    private final NotificationHandoff notificationHandoff;
 
     /**
      * Returns one page of a household's task board, narrowed and ordered by the request.
@@ -200,6 +198,11 @@ public class TaskService {
         Task saved = taskRepository.save(task);
         syncTags(saved, List.of(), tags);
         log.info("Task created: uid={} groupUid={}", saved.getUid(), group.getUid());
+        // A task created already belonging to somebody is as much an assignment as handing one
+        // over later. Creating one for yourself tells you nothing, the actor being dropped.
+        if (saved.getAssignedTo() != null) {
+            taskNotifications.assigned(saved, author, saved.getAssignedTo());
+        }
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.CREATE,
                 auditMessage(saved.getName(), "created"), group);
         return TaskResponse.from(saved, tags, LocalDateTime.now(clock), photoUrlFor(saved));
@@ -232,6 +235,10 @@ public class TaskService {
         dueDateRule.requireNotMovedIntoPast(request.getNextDueDate(), task.getNextDueDate());
         LocalDateTime nextDueDate = utc(request.getNextDueDate());
         requireDueDateForRecurrence(request.getRecurrenceType(), nextDueDate);
+
+        GroupMember caller = callersMembership(task, callerUserId);
+        // Read before the tracked sets below apply anything, so it is still who had the task.
+        GroupMember previousHolder = task.getAssignedTo();
 
         // Both resolved before the tracked sets below, so a reference into another household is
         // refused before any of this task's own fields have moved.
@@ -304,6 +311,19 @@ public class TaskService {
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.UPDATE,
                 auditMessage(saved.getName(), "updated"), group, changes);
 
+        // A PUT carries the whole task, so the holder arrives unchanged on most edits: raising on
+        // every save would tell somebody their task was assigned to them each time its description
+        // was fixed. Compared by id, two loads of one row not being the same object.
+        if (!Objects.equals(idOf(previousHolder), idOf(holder))) {
+            if (previousHolder != null) {
+                taskNotifications.unassigned(saved, caller, previousHolder);
+            }
+            if (holder != null) {
+                taskNotifications.assigned(saved, caller, holder);
+            }
+        }
+        taskNotifications.updated(saved, caller, changes.fields());
+
         return TaskResponse.from(saved, tags, LocalDateTime.now(clock), photoUrlFor(saved));
     }
 
@@ -339,6 +359,7 @@ public class TaskService {
         log.info("Task claimed: uid={}", uid);
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.TASK_CLAIMED,
                 auditMessage(saved.getName(), "claimed"), saved.getGroup(), changes);
+        taskNotifications.claimed(saved, caller);
         return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock), photoUrlFor(saved));
     }
 
@@ -360,6 +381,7 @@ public class TaskService {
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TASK_NOT_FOUND));
         GroupMember assignee = assigneeIn(task.getGroup(), request.getMemberUid());
         GroupMember caller = callersMembership(task, callerUserId);
+        GroupMember previousHolder = task.getAssignedTo();
 
         AuditChanges changes = AuditChanges.create()
                 .track(ASSIGNED_TO_UID, idOf(task.getAssignedTo()), idOf(assignee));
@@ -371,69 +393,59 @@ public class TaskService {
                 auditMessage(saved.getName(), assignee != null ? "assigned" : "released"),
                 saved.getGroup(), changes);
 
-        // Only an assignment is news. Releasing a task names nobody, so there is nobody it
-        // happened to and nothing to tell them.
+        // Both halves are news, to different people: the new holder is told it is theirs, and
+        // whoever had it is told it is not. A release names nobody, so it is only the latter.
+        if (previousHolder != null && !previousHolder.equals(assignee)) {
+            taskNotifications.unassigned(saved, caller, previousHolder);
+        }
         if (assignee != null) {
-            notificationHandoff.raiseGroupNotification(
-                    NotificationEvent.TASK_ASSIGNED,
-                    taskContext(saved, caller)
-                            .targetMemberUid(assignee.getUid())
-                            .targetName(nameOf(assignee))
-                            .build()
-            );
+            taskNotifications.assigned(saved, caller, assignee);
         }
         return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock), photoUrlFor(saved));
-    }
-
-    // The occurrence as every task notification needs it: the group and task it is about, and who
-    // caused it. Snapshotted, so a later rename cannot rewrite what somebody already received.
-    private NotificationContext.NotificationContextBuilder taskContext(Task task,
-                                                                       GroupMember actor) {
-        return NotificationContext.builder()
-                .groupUid(task.getGroup().getUid())
-                .groupName(task.getGroup().getName())
-                .actorMemberUid(actor.getUid())
-                .actorName(nameOf(actor))
-                .taskUid(task.getUid())
-                .taskName(task.getName());
-    }
-
-    private String nameOf(GroupMember member) {
-        return member.getUser().getName();
     }
 
     /**
      * Retires a task the household has stopped doing. It leaves every board but keeps its history,
      * which is what separates this from deleting it.
      *
-     * @param uid the task's public UID
+     * @param uid          the task's public UID
+     * @param callerUserId the acting user, named as the actor on the notification
      * @return the archived task
      * @throws ResourceNotFoundException if no active task has that UID
+     * @throws AccessDeniedException     if the caller is not an active member of the household
      */
     @Transactional
-    public TaskResponse archiveTask(String uid) {
+    public TaskResponse archiveTask(String uid, Long callerUserId) {
         Task task = taskRepository.findByUidAndIsActiveTrue(uid)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TASK_NOT_FOUND));
+        GroupMember caller = callersMembership(task, callerUserId);
         AuditChanges changes = AuditChanges.create()
                 .setVisible("status", task::getStatus, task::setStatus, TaskStatus.ARCHIVED);
         Task saved = taskRepository.save(task);
         log.info("Task archived: uid={}", uid);
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.TASK_ARCHIVED,
                 auditMessage(saved.getName(), "archived"), saved.getGroup(), changes);
+        taskNotifications.archived(saved, caller);
         return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock), photoUrlFor(saved));
     }
 
     /**
      * Soft-deletes a task.
      *
-     * @param uid the task's public UID
+     * @param uid          the task's public UID
+     * @param callerUserId the acting user, named as the actor on the notification
      * @throws ResourceNotFoundException if no active task has that UID
+     * @throws AccessDeniedException     if the caller is not an active member of the household
      */
     @Transactional
-    public void deleteTask(String uid) {
+    public void deleteTask(String uid, Long callerUserId) {
         // Filtered, so deleting twice is a 404 rather than a second entry on the task's trail.
         Task task = taskRepository.findByUidAndIsActiveTrue(uid)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TASK_NOT_FOUND));
+        GroupMember caller = callersMembership(task, callerUserId);
+        // Raised before the row goes, so the snapshot still reads its name and the stake set is
+        // still resolvable from its memberships.
+        taskNotifications.deleted(task, caller);
         task.setIsActive(false);
         // Nothing reads a deleted task's photo again, so release it rather than leave the object
         // paid for and unreachable.

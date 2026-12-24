@@ -118,7 +118,7 @@ class GroupMemberSettingsServiceTest {
         assertThat(response.mutedEvents())
                 .as("a silence naming an event the catalog has dropped is harmless, not fatal")
                 .isEmpty();
-        assertThat(response.events()).hasSize(24);
+        assertThat(response.events()).hasSize(25);
     }
 
     @Test
@@ -131,7 +131,7 @@ class GroupMemberSettingsServiceTest {
         GroupMemberSettingsResponse response = service.getSettings(MEMBER_UID);
 
         assertThat(response.mutedEvents()).isEmpty();
-        assertThat(response.events()).hasSize(24);
+        assertThat(response.events()).hasSize(25);
     }
 
     @Test

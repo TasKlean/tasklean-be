@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -162,7 +163,7 @@ class GroupMemberControllerSecurityTest {
     @Test
     void updateRole_groupAdmin_ok() throws Exception {
         targetMemberWithCallerAs(GroupRole.GROUP_ADMIN, 2L);
-        when(groupMemberService.updateMemberRole(MEMBER_UID, GroupRole.GROUP_ADMIN))
+        when(groupMemberService.updateMemberRole(eq(MEMBER_UID), any(), any()))
                 .thenReturn(GroupMemberResponse.builder().uid(MEMBER_UID).build());
 
         mockMvc.perform(patch("/api/group-members/{memberUid}/role", MEMBER_UID)

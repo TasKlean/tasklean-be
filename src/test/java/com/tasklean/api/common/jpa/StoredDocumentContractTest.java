@@ -121,6 +121,9 @@ class StoredDocumentContractTest {
         if (type == LocalDateTime.class) {
             return LocalDateTime.of(2026, 1, 1, 12, 0);
         }
+        if (type == int.class || type == Integer.class) {
+            return 3;
+        }
         if (type.isEnum()) {
             return type.getEnumConstants()[0];
         }

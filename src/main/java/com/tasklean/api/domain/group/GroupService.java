@@ -48,6 +48,7 @@ public class GroupService {
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
     private final UploadService uploadService;
+    private final GroupNotifications groupNotifications;
     private final MyGroupFilter myGroupFilter;
     private final Clock clock;
 
@@ -171,8 +172,10 @@ public class GroupService {
                 // Same error for an unknown and a soft-deleted group
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.INVALID_INVITE_CODE));
 
-        GroupMember membership = groupMemberRepository
-                .findByUserIdUserAndGroupIdGroup(userId, group.getIdGroup())
+        Optional<GroupMember> previous =
+                groupMemberRepository.findByUserIdUserAndGroupIdGroup(userId, group.getIdGroup());
+        boolean readmitted = previous.isPresent();
+        GroupMember membership = previous
                 .map(this::rejoin)
                 .orElseGet(() -> GroupMember.builder()
                         .uid(UUID.randomUUID().toString())
@@ -188,6 +191,14 @@ public class GroupService {
                 group.getUid(), saved.getUid());
         auditLogService.recordEvent(AuditEntityType.GROUP_MEMBER, saved.getIdGroupMember(),
                 AuditAction.MEMBER_ADDED, "Member joined via invite code", group);
+        // Readmission is the same act from the group's side whoever started it, so a code used by
+        // a former member reads as readmission here exactly as an admin adding them back does.
+        // Either way the joiner is the actor and hears nothing; the group does.
+        if (readmitted) {
+            groupNotifications.memberReadmitted(saved, saved);
+        } else {
+            groupNotifications.memberJoined(saved);
+        }
         return MyGroupResponse.from(saved, memberCount(group));
     }
 
@@ -228,6 +239,8 @@ public class GroupService {
         Group saved = groupRepository.save(group);
         auditLogService.recordEvent(AuditEntityType.GROUP, saved.getIdGroup(), AuditAction.UPDATE,
                 auditMessage(saved.getName(), "updated"), saved, changes);
+        groupNotifications.groupUpdated(saved,
+                activeMembership(callerUserId, saved.getIdGroup()).orElse(null), changes.fields());
         // Only a group admin (or SUPER_ADMIN) can reach this endpoint, so the code is safe to return.
         return GroupResponse.forAdmin(saved, memberCount(saved));
     }
@@ -236,12 +249,14 @@ public class GroupService {
      * Issues a new invite code for a group, invalidating the previous one. Used when a code has
      * leaked or been shared too widely — anyone holding the old code can no longer join.
      *
-     * @param uid the group's public UID
+     * @param uid          the group's public UID
+     * @param callerUserId the acting user, named as the actor on the notification when they are a
+     *                     member of the group themselves
      * @return the group with its new invite code
      * @throws ResourceNotFoundException if no active group has that UID
      */
     @Transactional
-    public GroupResponse rotateInviteCode(String uid) {
+    public GroupResponse rotateInviteCode(String uid, Long callerUserId) {
         Group group = requireActiveGroup(uid);
         // The old code is still persisted, so the uniqueness check in generateInviteCode also
         // guarantees the new code differs from it.
@@ -254,6 +269,8 @@ public class GroupService {
         log.info("Group invite code rotated: uid={}", uid);
         auditLogService.recordEvent(AuditEntityType.GROUP, saved.getIdGroup(), AuditAction.UPDATE,
                 auditMessage(saved.getName(), "invite code rotated"), saved, changes);
+        groupNotifications.inviteCodeRotated(saved,
+                activeMembership(callerUserId, saved.getIdGroup()).orElse(null));
         // Only a group admin (or SUPER_ADMIN) can reach this, so returning the code is safe.
         return GroupResponse.forAdmin(saved, memberCount(saved));
     }
@@ -273,6 +290,10 @@ public class GroupService {
         // Both read the group as it still stands: the cascade needs its active memberships, and
         // releasing the photo needs the uid about to be cleared. Left attached, the object would
         // belong to a group nobody can reach and no sweep would ever collect it.
+        // Before the memberships end, so the hand-off is made while the group still has a roster
+        // for it to resolve against. The dispatch itself happens after the commit either way.
+        groupNotifications.groupDeleted(group,
+                activeMembership(callerUserId, group.getIdGroup()).orElse(null));
         groupMemberService.deactivateAllForGroup(group, callerUserId);
         uploadService.releaseGroupPhoto(group);
         group.setIsActive(false);

@@ -67,14 +67,17 @@ public class GroupMemberController {
      *
      * @param memberUid the membership's public UID
      * @param request   the new role
+     * @param principal the authenticated caller
      * @return {@code 200 OK} with the updated membership
      */
     @PreAuthorize("hasRole('SUPER_ADMIN') or @groupSecurity.canManageMember(#memberUid)")
     @PatchMapping("/{memberUid}/role")
     public ResponseEntity<ApiResponse<GroupMemberResponse>> updateRole(
-            @PathVariable String memberUid, @Valid @RequestBody GroupMemberRoleRequest request) {
+            @PathVariable String memberUid, @Valid @RequestBody GroupMemberRoleRequest request,
+            @AuthenticationPrincipal AuthPrincipal principal) {
         return ResponseEntity.ok(ApiResponse.success(
-                groupMemberService.updateMemberRole(memberUid, request.getRole())));
+                groupMemberService.updateMemberRole(memberUid, request.getRole(),
+                        principal.userId())));
     }
 
     /**

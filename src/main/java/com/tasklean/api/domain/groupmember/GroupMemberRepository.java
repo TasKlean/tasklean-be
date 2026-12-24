@@ -83,6 +83,19 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, Long> 
     Optional<GroupMember> findByUid(String uid);
 
     /**
+     * One membership by uid whatever its state, with the user fetched.
+     *
+     * <p>For the one event that must reach a membership which has already ended. Unfiltered on
+     * purpose, and fetching the user for the same reason the roster finder does - the address and
+     * the name are read off it, which a proxy outside a session cannot serve.
+     *
+     * @param uid the membership's public uid
+     * @return the membership, active or not
+     */
+    @EntityGraph(attributePaths = "user")
+    Optional<GroupMember> findWithUserByUid(String uid);
+
+    /**
      * An active membership by uid. The authorization resolver keeps the unfiltered lookup, so a
      * membership that has ended still proves ownership and the service is what answers 404.
      *

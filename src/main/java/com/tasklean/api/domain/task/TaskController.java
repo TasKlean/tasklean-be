@@ -85,13 +85,16 @@ public class TaskController {
     /**
      * Retires a task the household has stopped doing, keeping its history.
      *
-     * @param uid the task's public UID
+     * @param uid       the task's public UID
+     * @param principal the authenticated caller
      * @return {@code 200 OK} with the archived task
      */
     @PreAuthorize("@taskSecurity.canEdit(#uid)")
     @PostMapping("/{uid}/archive")
-    public ResponseEntity<ApiResponse<TaskResponse>> archiveTask(@PathVariable String uid) {
-        return ResponseEntity.ok(ApiResponse.success(taskService.archiveTask(uid)));
+    public ResponseEntity<ApiResponse<TaskResponse>> archiveTask(
+            @PathVariable String uid, @AuthenticationPrincipal AuthPrincipal principal) {
+        return ResponseEntity.ok(
+                ApiResponse.success(taskService.archiveTask(uid, principal.userId())));
     }
 
     /**
@@ -181,13 +184,15 @@ public class TaskController {
     /**
      * Soft-deletes a task.
      *
-     * @param uid the task's public UID
+     * @param uid       the task's public UID
+     * @param principal the authenticated caller
      * @return {@code 200 OK} with a confirmation message
      */
     @PreAuthorize("@taskSecurity.canEdit(#uid)")
     @DeleteMapping("/{uid}")
-    public ResponseEntity<ApiResponse<Void>> deleteTask(@PathVariable String uid) {
-        taskService.deleteTask(uid);
+    public ResponseEntity<ApiResponse<Void>> deleteTask(
+            @PathVariable String uid, @AuthenticationPrincipal AuthPrincipal principal) {
+        taskService.deleteTask(uid, principal.userId());
         return ResponseEntity.ok(ApiResponse.success("Task deleted", null));
     }
 }

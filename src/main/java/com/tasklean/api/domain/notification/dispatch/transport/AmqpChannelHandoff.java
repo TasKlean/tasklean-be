@@ -15,8 +15,6 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-import java.util.Set;
-
 /**
  * Puts a resolved notification on the queue its channel reads, sealed. The last thing this process
  * does with a notification: from here a sender in another process and another language takes over.
@@ -27,25 +25,16 @@ import java.util.Set;
 @ConditionalOnProperty(name = "notifications.transport", havingValue = "amqp", matchIfMissing = true)
 public class AmqpChannelHandoff implements ChannelHandoff {
 
-    /** The channels something downstream actually reads. Push joins it when its sender does. */
-    private static final Set<NotificationChannel> HAS_A_SENDER = Set.of(NotificationChannel.EMAIL);
-
     private final RabbitTemplate rabbitTemplate;
     private final NotificationWire notificationWire;
 
     @Override
     public void handOff(NotificationChannel channel, ChannelMessage message) {
-        if (unread(channel, message.id())) {
-            return;
-        }
         publish(queueOf(channel), notificationWire.seal(message), message.id());
     }
 
     @Override
     public void handOff(PushMessage message) {
-        if (unread(NotificationChannel.PUSH, message.id())) {
-            return;
-        }
         // The id names the send rather than the occurrence: one notification fans out to every
         // signed-in device, so the occurrence's id alone could not say which copy parked.
         publish(NotificationQueues.PUSH, notificationWire.seal(message), message.sendId());
@@ -55,20 +44,6 @@ public class AmqpChannelHandoff implements ChannelHandoff {
     public void handOff(AccountEmailMessage message) {
         // Its own queue, because this is the only message that may carry a credential.
         publish(NotificationQueues.ACCOUNT_EMAIL, notificationWire.seal(message), message.id());
-    }
-
-    /**
-     * Whether nothing downstream reads this channel yet. Push is on by default for every group
-     * event, so publishing it before a sender exists would put an undeliverable message on the queue
-     * for every notification the application raises - and with a channel TTL, park each one in the
-     * dead-letter queue that is meant to mean something genuinely failed.
-     */
-    private boolean unread(NotificationChannel channel, String id) {
-        if (HAS_A_SENDER.contains(channel)) {
-            return false;
-        }
-        log.debug("Notification not handed off, {} has no sender yet: id={}", channel, id);
-        return true;
     }
 
     private static String queueOf(NotificationChannel channel) {

@@ -151,13 +151,16 @@ public class GroupController {
      * Issues a new invite code for a group, invalidating the previous one. Not idempotent — each
      * call produces a different code.
      *
-     * @param uid the group's public UID
+     * @param uid       the group's public UID
+     * @param principal the authenticated caller
      * @return {@code 200 OK} with the group and its new invite code
      */
     @PreAuthorize("hasRole('SUPER_ADMIN') or @groupSecurity.isAdmin(#uid)")
     @PostMapping("/{uid}/invite-code")
-    public ResponseEntity<ApiResponse<GroupResponse>> rotateInviteCode(@PathVariable String uid) {
-        return ResponseEntity.ok(ApiResponse.success(groupService.rotateInviteCode(uid)));
+    public ResponseEntity<ApiResponse<GroupResponse>> rotateInviteCode(
+            @PathVariable String uid, @AuthenticationPrincipal AuthPrincipal principal) {
+        return ResponseEntity.ok(
+                ApiResponse.success(groupService.rotateInviteCode(uid, principal.userId())));
     }
 
     /**

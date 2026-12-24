@@ -35,7 +35,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class AmqpChannelHandoffTest {
@@ -71,24 +70,33 @@ class AmqpChannelHandoffTest {
     }
 
     @Test
-    void handOff_pushChannel_publishesNothingWhileItHasNoSender() {
+    void handOff_pushChannel_publishesSealedToThePushQueue() {
         handoff.handOff(NotificationChannel.PUSH, channelMessage());
 
-        // Push is on by default for every group event, so publishing before a sender exists would
-        // put an undeliverable message on the queue for every notification the application raises,
-        // and park each one in the dead-letter queue that means something genuinely failed.
-        verifyNoInteractions(rabbitTemplate);
+        ArgumentCaptor<Object> body = ArgumentCaptor.forClass(Object.class);
+        verify(rabbitTemplate).convertAndSend(eq(NotificationQueues.EXCHANGE),
+                eq(NotificationQueues.PUSH), body.capture(), any(MessagePostProcessor.class));
+        assertThat(body.getValue()).isInstanceOf(SealedMessage.class);
     }
 
     @Test
-    void handOff_aResolvedPush_publishesNothingWhileItHasNoSender() {
-        // The same gate as the channel overload, which is the one that matters: this is the call
-        // the per-subscription fan-out makes, so it is the one that would flood the queue.
-        handoff.handOff(PushMessage.of(channelMessage(),
+    void handOff_aResolvedPush_isKeyedByTheSendRatherThanTheOccurrence() {
+        // This is the call the per-subscription fan-out makes, so one notification arrives here
+        // once per signed-in device. The occurrence's id alone could not say which copy parked.
+        ChannelMessage message = channelMessage();
+
+        handoff.handOff(PushMessage.of(message,
                 new WebPushSubscription("sub-1", "https://push.example.com/abc", "k", "a"),
                 "https://app.tasklean.com/settings/notifications"));
 
-        verifyNoInteractions(rabbitTemplate);
+        ArgumentCaptor<MessagePostProcessor> processor =
+                ArgumentCaptor.forClass(MessagePostProcessor.class);
+        verify(rabbitTemplate).convertAndSend(eq(NotificationQueues.EXCHANGE),
+                eq(NotificationQueues.PUSH), any(Object.class), processor.capture());
+        Message outbound = processor.getValue()
+                .postProcessMessage(new Message(new byte[0], new MessageProperties()));
+        assertThat(outbound.getMessageProperties().getMessageId())
+                .isEqualTo(message.id() + ":sub-1");
     }
 
     @Test
