@@ -385,6 +385,21 @@ public enum NotificationEvent {
     }
 
     /**
+     * Whether this event leaves its recipient unable to open the group it is about, so the way
+     * out of it has to be the account screen rather than that group's own settings.
+     *
+     * <p>Derived rather than declared, like {@link #getEligibleChannels()}: it is true of exactly
+     * the two events that end somebody's access, and a seventh positional flag on the
+     * constructors would read worse than naming them. The notification service answers the same
+     * question for its email, so the two must agree.
+     *
+     * @return {@code true} for {@code GROUP_DELETED} and {@code MEMBER_REMOVED}
+     */
+    public boolean leavesGroupUnreachable() {
+        return this == GROUP_DELETED || this == MEMBER_REMOVED;
+    }
+
+    /**
      * Whether this event is configurable, and so belongs on the settings screen.
      *
      * @return {@code true} for a {@link NotificationClass#USER} event

@@ -108,7 +108,7 @@ class NotificationServiceTest {
 
         // The way out of a notification is a link on the notification, not a screen to go find.
         assertThat(notificationService.getMySummary(USER_ID).settingsUrl())
-                .isEqualTo("https://app.tasklean.test/settings/notifications");
+                .isEqualTo("https://app.tasklean.test/app/settings/notifications");
     }
 
     @Test
@@ -211,7 +211,7 @@ class NotificationServiceTest {
                 notificationService.getMyNotifications(USER_ID, query(null, 20)).getItems().getFirst();
 
         assertThat(item.settingsUrl())
-                .isEqualTo("https://app.tasklean.test/settings/notifications?group=grp-7");
+                .isEqualTo("https://app.tasklean.test/app/groups/grp-7/settings/notifications");
     }
 
     @Test

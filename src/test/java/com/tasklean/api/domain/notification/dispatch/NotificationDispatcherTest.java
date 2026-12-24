@@ -248,7 +248,7 @@ class NotificationDispatcherTest {
         ArgumentCaptor<PushMessage> handed = ArgumentCaptor.captor();
         verify(channelHandoff).handOff(handed.capture());
         assertThat(handed.getValue().settingsUrl())
-                .isEqualTo("https://app.tasklean.com/settings/notifications?group=grp-1");
+                .isEqualTo("https://app.tasklean.com/app/groups/grp-1/settings/notifications");
     }
 
     @Test

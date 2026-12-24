@@ -45,7 +45,7 @@ public class NotificationService {
         return new NotificationSummaryResponse(
                 notificationRepository.countByUserIdUserAndIsReadFalse(userId),
                 notificationRepository.findNewestMoment(userId).orElse(null),
-                settingsLink.forGroup(null));
+                settingsLink.forAccount());
     }
 
     /**
@@ -139,6 +139,7 @@ public class NotificationService {
     private NotificationResponse respond(Notification notification) {
         String groupUid = notification.getContext() == null
                 ? null : notification.getContext().groupUid();
-        return NotificationResponse.from(notification, settingsLink.forGroup(groupUid));
+        return NotificationResponse.from(notification,
+                settingsLink.forEvent(notification.getEvent(), groupUid));
     }
 }

@@ -122,7 +122,7 @@ public class NotificationDispatcher {
         Map<Long, Set<String>> groupSilences = groupSilencesOf(recipients);
         Map<Long, List<PushSubscription>> pushAddresses = pushAddressesOf(recipients);
         // The same for every recipient of one group event, so resolved once rather than per device.
-        String settingsUrl = settingsLink.forGroup(context.groupUid());
+        String settingsUrl = settingsLink.forEvent(event.name(), context.groupUid());
 
         for (GroupMember recipient : recipients) {
             Long userId = recipient.getUser().getIdUser();
