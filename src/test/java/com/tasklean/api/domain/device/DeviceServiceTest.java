@@ -203,6 +203,23 @@ class DeviceServiceTest {
         assertThat(otherResponse.isCurrentDevice()).isFalse();
     }
 
+    @Test
+    void listMyDevices_always_saysWhichDevicesHoldAPushAddress() {
+        Device subscribedSignedOut = ownedDevice(1L, "client-phone");
+        Device signedInNoPush = ownedDevice(2L, "client-laptop");
+        when(refreshTokenRepository.findActiveDeviceIds(eq(USER_ID), any())).thenReturn(List.of(2L));
+        when(pushSubscriptionRepository.findDeviceIdsWithSubscription(USER_ID)).thenReturn(List.of(1L));
+        when(deviceRepository.findByUserIdUserAndIsActiveTrue(USER_ID))
+                .thenReturn(List.of(subscribedSignedOut, signedInNoPush));
+
+        List<MyDeviceResponse> result = deviceService.listMyDevices(USER_ID);
+
+        // The two flags are independent: logout keeps the address, so a signed-out device still
+        // holds one and a signed-in device need not.
+        assertThat(result).extracting(MyDeviceResponse::isPushEnabled).containsExactly(true, false);
+        assertThat(result).extracting(MyDeviceResponse::isActiveSession).containsExactly(false, true);
+    }
+
     // --- logoutMyDevice / deleteMyDevice / renameMyDevice ---
 
     @Test
@@ -268,6 +285,20 @@ class DeviceServiceTest {
         // The device is named by its uid on the way out too, never by the row id.
         assertThat(response.getUid()).isEqualTo(device.getUid());
         verify(deviceRepository, never()).findById(any());
+    }
+
+    @Test
+    void renameMyDevice_devicePushEnabled_keepsTheFlagSet() {
+        Device device = ownedDevice(7L, "c");
+        callerOwns(device);
+        when(deviceRepository.save(any(Device.class))).thenAnswer(i -> i.getArgument(0));
+        when(refreshTokenRepository.findActiveDeviceIds(eq(USER_ID), any())).thenReturn(List.of());
+        when(pushSubscriptionRepository.findDeviceIdsWithSubscription(USER_ID)).thenReturn(List.of(7L));
+
+        MyDeviceResponse response = deviceService.renameMyDevice(USER_ID, device.getUid(), "Work PC");
+
+        // Unanswered here, a rename would publish push as off until the next list read.
+        assertThat(response.isPushEnabled()).isTrue();
     }
 
     // --- deleteAllMyDevices ---

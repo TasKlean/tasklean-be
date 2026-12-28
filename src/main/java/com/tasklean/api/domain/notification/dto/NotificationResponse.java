@@ -12,7 +12,9 @@ import java.time.LocalDateTime;
  *
  * <p>No rendered title or message. The client builds the sentence from the context, which is what
  * makes it translatable. It also names nobody: every notification endpoint is self-scoped, so the
- * recipient could only ever be the caller.
+ * recipient could only ever be the caller. {@code aboutMe} is why it can stay that way - the
+ * comparison a "you" sentence needs is answered here rather than by publishing the caller's own
+ * membership uid and letting the client make it.
  *
  * @param uid         how the client addresses this notification
  * @param event       the catalog event's name, which the client maps to its own copy
@@ -21,6 +23,7 @@ import java.time.LocalDateTime;
  * @param readAt      when it was read, or null
  * @param dateCreated when it was raised
  * @param settingsUrl where the recipient goes to stop receiving this kind of notification
+ * @param aboutMe     whether the caller is the person this event is about, for a "you" sentence
  */
 @Builder
 public record NotificationResponse(
@@ -30,7 +33,8 @@ public record NotificationResponse(
         Boolean isRead,
         LocalDateTime readAt,
         LocalDateTime dateCreated,
-        String settingsUrl) {
+        String settingsUrl,
+        Boolean aboutMe) {
 
     /**
      * Maps a stored notification to its response.
@@ -48,6 +52,7 @@ public record NotificationResponse(
                 .readAt(notification.getReadAt())
                 .dateCreated(notification.getDateCreated())
                 .settingsUrl(settingsUrl)
+                .aboutMe(notification.getAboutRecipient())
                 .build();
     }
 }

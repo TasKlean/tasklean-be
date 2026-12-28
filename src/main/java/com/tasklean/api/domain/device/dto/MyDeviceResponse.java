@@ -23,9 +23,13 @@ public class MyDeviceResponse {
     private boolean activeSession;
     // Whether this is the device making the current request.
     private boolean currentDevice;
+    // Whether a push address is stored for this device. Not whether a push would arrive: that also
+    // needs activeSession, logout keeping the address so signing back in needs no second prompt.
+    private boolean pushEnabled;
     private LocalDateTime dateCreated;
 
-    public static MyDeviceResponse from(Device device, boolean activeSession, boolean currentDevice) {
+    public static MyDeviceResponse from(Device device, boolean activeSession, boolean currentDevice,
+                                        boolean pushEnabled) {
         return MyDeviceResponse.builder()
                 .uid(device.getUid())
                 .deviceName(device.getDeviceName())
@@ -36,6 +40,7 @@ public class MyDeviceResponse {
                 .lastUsed(device.getLastUsed())
                 .activeSession(activeSession)
                 .currentDevice(currentDevice)
+                .pushEnabled(pushEnabled)
                 .dateCreated(device.getDateCreated())
                 .build();
     }

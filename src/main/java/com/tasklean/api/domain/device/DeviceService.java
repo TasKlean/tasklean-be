@@ -121,8 +121,8 @@ public class DeviceService {
     }
 
     /**
-     * Lists the caller's devices for account settings, flagging which have a live session and which
-     * is the device making the current request.
+     * Lists the caller's devices for account settings, flagging which have a live session, which
+     * holds a push address, and which is the device making the current request.
      *
      * @param userId the caller's user id
      * @return the caller's active devices as session-view responses
@@ -130,12 +130,15 @@ public class DeviceService {
     public List<MyDeviceResponse> listMyDevices(Long userId) {
         Set<Long> activeDeviceIds = Set.copyOf(
                 refreshTokenRepository.findActiveDeviceIds(userId, LocalDateTime.now(clock)));
+        Set<Long> pushDeviceIds =
+                Set.copyOf(pushSubscriptionRepository.findDeviceIdsWithSubscription(userId));
         String currentClientId = requestContext.deviceId();
 
         return deviceRepository.findByUserIdUserAndIsActiveTrue(userId).stream()
                 .map(device -> MyDeviceResponse.from(device,
                         activeDeviceIds.contains(device.getIdDevice()),
-                        currentClientId != null && currentClientId.equals(device.getClientDeviceId())))
+                        currentClientId != null && currentClientId.equals(device.getClientDeviceId()),
+                        pushDeviceIds.contains(device.getIdDevice())))
                 .toList();
     }
 
@@ -157,9 +160,15 @@ public class DeviceService {
         boolean active = refreshTokenRepository
                 .findActiveDeviceIds(userId, LocalDateTime.now(clock))
                 .contains(saved.getIdDevice());
+        // Answered here too, or a rename would publish it unset and the screen would show push as
+        // off until the next list read.
+        boolean pushEnabled = pushSubscriptionRepository
+                .findDeviceIdsWithSubscription(userId)
+                .contains(saved.getIdDevice());
         String currentClientId = requestContext.deviceId();
         return MyDeviceResponse.from(saved, active,
-                currentClientId != null && currentClientId.equals(saved.getClientDeviceId()));
+                currentClientId != null && currentClientId.equals(saved.getClientDeviceId()),
+                pushEnabled);
     }
 
     /**

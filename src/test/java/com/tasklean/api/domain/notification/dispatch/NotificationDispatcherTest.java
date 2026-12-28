@@ -147,9 +147,9 @@ class NotificationDispatcherTest {
         // Every rule is drawn from the active roster, which they left the moment it happened - so
         // without the exception the one person who cannot learn this any other way is the only one
         // not told.
-        ArgumentCaptor<List<User>> told = ArgumentCaptor.captor();
-        verify(notificationRecorder).record(told.capture(), any(), any());
-        assertThat(told.getValue()).extracting(User::getUid).contains("usr-9");
+        ArgumentCaptor<List<GroupMember>> told = ArgumentCaptor.captor();
+        verify(notificationRecorder).recordGroupEvent(told.capture(), any(), any());
+        assertThat(told.getValue()).extracting(m -> m.getUser().getUid()).contains("usr-9");
     }
 
     @Test
@@ -182,9 +182,9 @@ class NotificationDispatcherTest {
 
         // The lookup is unfiltered by group, so without the check a uid from another household
         // would be notified about this one.
-        ArgumentCaptor<List<User>> told = ArgumentCaptor.captor();
-        verify(notificationRecorder).record(told.capture(), any(), any());
-        assertThat(told.getValue()).extracting(User::getUid).doesNotContain("usr-99");
+        ArgumentCaptor<List<GroupMember>> told = ArgumentCaptor.captor();
+        verify(notificationRecorder).recordGroupEvent(told.capture(), any(), any());
+        assertThat(told.getValue()).extracting(m -> m.getUser().getUid()).doesNotContain("usr-99");
     }
 
     private static NotificationContext assignedTo(String targetUid, String actorUid) {
@@ -203,10 +203,11 @@ class NotificationDispatcherTest {
         notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
 
-        ArgumentCaptor<List<User>> recipients = ArgumentCaptor.captor();
-        verify(notificationRecorder).record(
+        ArgumentCaptor<List<GroupMember>> recipients = ArgumentCaptor.captor();
+        verify(notificationRecorder).recordGroupEvent(
                 recipients.capture(), eq(NotificationEvent.TASK_ASSIGNED), any());
-        assertThat(recipients.getValue()).extracting(User::getIdUser).containsExactly(2L);
+        assertThat(recipients.getValue())
+                .extracting(m -> m.getUser().getIdUser()).containsExactly(2L);
     }
 
     @Test
@@ -218,7 +219,7 @@ class NotificationDispatcherTest {
 
         // In-app is not a channel: the record is written whatever the recipient has turned off,
         // so a notification is never lost, only quiet.
-        verify(notificationRecorder).record(anyList(), any(), any());
+        verify(notificationRecorder).recordGroupEvent(anyList(), any(), any());
     }
 
     @Test
@@ -328,7 +329,7 @@ class NotificationDispatcherTest {
 
         // The silence is per membership, so the same event still reaches them in another group.
         verify(channelHandoff, never()).handOff(any(), any());
-        verify(notificationRecorder).record(anyList(), any(), any());
+        verify(notificationRecorder).recordGroupEvent(anyList(), any(), any());
     }
 
     @Test
@@ -340,7 +341,7 @@ class NotificationDispatcherTest {
         // A producer that left out a declared field would reach nobody or the wrong people with
         // nothing to show it happened, so the message is refused before any roster is read.
         verify(groupRepository, never()).findByUid(any());
-        verify(notificationRecorder, never()).record(anyList(), any(), any());
+        verify(notificationRecorder, never()).recordGroupEvent(anyList(), any(), any());
     }
 
     @Test
@@ -350,7 +351,7 @@ class NotificationDispatcherTest {
         notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
 
-        verify(notificationRecorder, never()).record(anyList(), any(), any());
+        verify(notificationRecorder, never()).recordGroupEvent(anyList(), any(), any());
     }
 
     @Test
@@ -369,7 +370,7 @@ class NotificationDispatcherTest {
 
         // The lookup is unfiltered on purpose: an event about a group on its way out still has to
         // reach the people who were in it.
-        verify(notificationRecorder).record(anyList(), any(), any());
+        verify(notificationRecorder).recordGroupEvent(anyList(), any(), any());
     }
 
     @Test
@@ -380,7 +381,7 @@ class NotificationDispatcherTest {
         notificationDispatcher.dispatch(NotificationMessage.of(
                 NotificationEvent.TASK_ASSIGNED, assignedTo("gm-1", "gm-1")));
 
-        verify(notificationRecorder, never()).record(anyList(), any(), any());
+        verify(notificationRecorder, never()).recordGroupEvent(anyList(), any(), any());
         verify(channelHandoff, never()).handOff(any(), any());
     }
 
@@ -469,8 +470,8 @@ class NotificationDispatcherTest {
                 NotificationContext.builder().build(), null));
 
         // Recorded like anything else, by N20: somebody who deleted the email still finds it here.
-        verify(notificationRecorder).record(
-                eq(List.of(subject)), eq(NotificationEvent.PASSWORD_CHANGED), any());
+        verify(notificationRecorder).recordAccountNotice(
+                eq(subject), eq(NotificationEvent.PASSWORD_CHANGED), any());
         ArgumentCaptor<AccountEmailMessage> handed = ArgumentCaptor.captor();
         verify(channelHandoff).handOff(handed.capture());
         assertThat(handed.getValue().recipient())
@@ -505,7 +506,7 @@ class NotificationDispatcherTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("PASSWORD_CHANGED");
 
-        verify(notificationRecorder, never()).record(anyList(), any(), any());
+        verify(notificationRecorder, never()).recordAccountNotice(any(), any(), any());
         verify(channelHandoff, never()).handOff(any(AccountEmailMessage.class));
     }
 
@@ -518,7 +519,7 @@ class NotificationDispatcherTest {
 
         // It would look for a group that an account notice never has.
         verify(groupRepository, never()).findByUid(any());
-        verify(notificationRecorder, never()).record(anyList(), any(), any());
+        verify(notificationRecorder, never()).recordGroupEvent(anyList(), any(), any());
     }
 
     @Test
@@ -529,6 +530,6 @@ class NotificationDispatcherTest {
 
         // It would reach one person instead of everybody with a stake in the task.
         verify(userRepository, never()).findByUid(any());
-        verify(notificationRecorder, never()).record(anyList(), any(), any());
+        verify(notificationRecorder, never()).recordAccountNotice(any(), any(), any());
     }
 }

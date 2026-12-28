@@ -5853,6 +5853,9 @@
           "osVersion" : {
             "type" : "string"
           },
+          "pushEnabled" : {
+            "type" : "boolean"
+          },
           "uid" : {
             "type" : "string"
           }
@@ -6003,8 +6006,12 @@
       },
       "NotificationResponse" : {
         "type" : "object",
-        "description" : "One notification as the client reads it: which event it was, the occurrence behind it, and\n whether it has been read.\n\n <p>No rendered title or message. The client builds the sentence from the context, which is what\n makes it translatable. It also names nobody: every notification endpoint is self-scoped, so the\n recipient could only ever be the caller.",
+        "description" : "One notification as the client reads it: which event it was, the occurrence behind it, and\n whether it has been read.\n\n <p>No rendered title or message. The client builds the sentence from the context, which is what\n makes it translatable. It also names nobody: every notification endpoint is self-scoped, so the\n recipient could only ever be the caller. <code>aboutMe</code> is why it can stay that way - the\n comparison a \"you\" sentence needs is answered here rather than by publishing the caller's own\n membership uid and letting the client make it.",
         "properties" : {
+          "aboutMe" : {
+            "type" : "boolean",
+            "description" : "whether the caller is the person this event is about, for a \"you\" sentence"
+          },
           "context" : {
             "$ref" : "#/components/schemas/NotificationContext",
             "description" : "the occurrence, as it read when the notification was raised"

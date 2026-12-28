@@ -48,6 +48,12 @@ public class Notification {
     @Column(name = "is_read", nullable = false)
     private Boolean isRead = false;
 
+    // Whether this row's recipient is the person the event is about, answered as the row is
+    // written - the only moment both uids are to hand - and stored for the reason the context is.
+    @Builder.Default
+    @Column(name = "about_recipient", nullable = false)
+    private Boolean aboutRecipient = false;
+
     @Column(name = "read_at")
     private LocalDateTime readAt;
 

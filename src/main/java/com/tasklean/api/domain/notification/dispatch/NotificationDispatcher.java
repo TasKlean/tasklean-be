@@ -115,8 +115,7 @@ public class NotificationDispatcher {
         }
 
         // In-app is not a channel, so the record is written before any channel is consulted.
-        notificationRecorder.record(
-                recipients.stream().map(GroupMember::getUser).toList(), event, context);
+        notificationRecorder.recordGroupEvent(recipients, event, context);
 
         Map<Long, UserSettings> accountSettings = accountSettingsOf(recipients);
         Map<Long, Set<String>> groupSilences = groupSilencesOf(recipients);
@@ -172,7 +171,7 @@ public class NotificationDispatcher {
         }
 
         // Written for an account notice too: somebody who deleted the email still finds it here.
-        notificationRecorder.record(List.of(subject.get()), event, message.context());
+        notificationRecorder.recordAccountNotice(subject.get(), event, message.context());
 
         NotificationRecipient resolved = new NotificationRecipient(
                 subject.get().getUid(), null, subject.get().getEmail(), localeOf(subject.get()));

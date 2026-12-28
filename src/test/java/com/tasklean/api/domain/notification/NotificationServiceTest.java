@@ -229,6 +229,20 @@ class NotificationServiceTest {
     }
 
     @Test
+    void getMyNotifications_always_saysWhetherTheCallerIsWhoTheEventIsAbout() {
+        Notification mine = entry("ntf-1", "grp-1");
+        mine.setAboutRecipient(true);
+        when(notificationRepository.findPage(eq(USER_ID), any(Limit.class)))
+                .thenReturn(List.of(mine));
+
+        // Published rather than left to the client, which would otherwise need its own membership
+        // uid for every group behind the panel - and would have none for a group it was removed
+        // from, which is the case the field exists for.
+        assertThat(notificationService.getMyNotifications(USER_ID, query(null, 20))
+                .getItems().getFirst().aboutMe()).isTrue();
+    }
+
+    @Test
     void markAsRead_theCallersOwn_stampsTheReadTime() {
         Notification entry = entry("ntf-1", "grp-1");
         when(notificationRepository.findByUidAndUserIdUser("ntf-1", USER_ID))

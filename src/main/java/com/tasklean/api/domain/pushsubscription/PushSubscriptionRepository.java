@@ -70,6 +70,19 @@ public interface PushSubscriptionRepository extends JpaRepository<PushSubscripti
                                 @Param("now") LocalDateTime now, Limit limit);
 
     /**
+     * The ids of a user's devices that hold a push address.
+     *
+     * <p>A set query rather than an association, exactly as a live session is answered: {@code
+     * Device} owns no inverse side, and adding a nullable lazy one-to-one to it would be queried
+     * per row anyway - Hibernate cannot proxy a to-one that may be absent.
+     *
+     * @param userId the user's internal id
+     * @return the device ids with a stored address
+     */
+    @Query("SELECT ps.device.idDevice FROM PushSubscription ps WHERE ps.device.user.idUser = :userId")
+    List<Long> findDeviceIdsWithSubscription(@Param("userId") Long userId);
+
+    /**
      * Deletes the subscriptions with these ids.
      *
      * @param ids the subscriptions to remove
