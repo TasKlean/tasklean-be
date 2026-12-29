@@ -207,7 +207,7 @@ A uid naming nobody, or somebody in another household, is an **empty board** rat
 
 A neglected chore used to sit on a stale anchor for ever: nothing recorded that its round had come
 and gone, so its history had a hole and `next_due_date` stayed in the past. `TaskMissSweeper` closes
-that hourly, in `UploadSweeper`'s shape - a work list of uids, then each chore **locked and committed
+that every 30 minutes, in `UploadSweeper`'s shape - a work list of uids, then each chore **locked and committed
 on its own**, so one chore that cannot be swept costs that chore and not the run. It is its own
 component for the same reason: the work is per-task rather than one statement.
 
@@ -234,12 +234,16 @@ round ended.
   for a next round on either would throw and cost that chore its sweep on every run for ever.
   Archived, soft-deleted and undated chores are out, and `TaskStatus.OPEN` is what "still waiting"
   means here as everywhere else.
-- **`isPast` compares by date**, exactly as `requireRoundIsDue` does. A chore is recordable for the
-  whole of its due date, so comparing instants would write off one still due that evening. The two
-  have to agree, or a round ends up neither recordable nor written off.
-- **`tasks.sweep.graceDays` holds the write-off off**, and defaults to **0**: the miss is written
-  the day after. It no longer decides how long a round stays *recordable* - the cadence does that,
-  which is what decision 7 asked for and what a flat day count could not express.
+- **`isPast` is an instant**, the grace past the due moment - while `requireRoundIsDue` stays a
+  **date** on the group's calendar. They answer different questions and no longer have to agree: a
+  task is recordable all of its own day *and* written off shortly after its deadline, so a round is
+  never neither. Being an instant is what frees the work-list query from needing a zone, and it is
+  why a 09:00 task is no longer reported as outstanding at 16:00.
+- **`tasks.sweep.grace` holds the write-off off**, a `Duration` defaulting to **30 minutes**. It must
+  stay **at or above one sweep step**, or the push saying a task is due now and the push saying it
+  was missed land in the same run. Hence the half-hour grid: the picker offers half-hour times, the
+  sweep runs on the same beat, and a write-off lands on time rather than up to a step late. It does
+  not decide how long a round stays *recordable* - the cadence does that.
 - **Transactions come from a `TransactionTemplate`, not `@Transactional`.** Calling an annotated
   method on the same bean bypasses the proxy, which would have run every sweep in no transaction at
   all - a silent failure, since the writes would still work.
@@ -289,9 +293,10 @@ contributors never runs that second query.
 
 Two things deliberately absent. There is **no `sharePercent`** - each row carries `minutes` and the
 response carries `totalMinutes`, so the percentage is presentation, and computing it here only
-invites the two sides to round differently. And the default window is **Monday to Monday in UTC**: a
-naive default cannot know the caller's offset, so a household wanting its own local week sends the
-range instead.
+invites the two sides to round differently. And the default window is **Monday to Monday on the
+group's own calendar**, each end converted on its own rather than seven days added to the first: a
+week containing a clock change is an hour short or long, so arithmetic on the instant would land
+beside the boundary instead of on it.
 
 ### Recording a round of a chore
 
@@ -361,14 +366,26 @@ read and undo one entry.
   edit only as it **moves** there. A PUT carries the whole task, so refusing every past date would
   leave an overdue chore unable to be renamed or reassigned without rescheduling it first - and a
   round written off as missed keeps its anchor parked in the past by design. Unchanged is judged by
-  **date in the caller's own offset**, the stored value converted back through it first: a stored UTC
-  date against a local one disagrees across midnight, so a chore due at a late local time - stored on
-  the next UTC day - would have read as a move and been refused outright, which is the whole failure
-  this looser rule exists to avoid.
-- **The due-date rule is judged in the caller's own offset**, which is what the offset on the field
-  is for: comparing in UTC would call the caller's own today yesterday for everybody west of it.
-  Its own component for the same reason as `RecurrenceSchedule` - arithmetic over a date and the
-  clock, so both write paths share one rule and it is provable without a mock.
+  **date on the group's calendar**, both sides read through it: a stored UTC date against a local one
+  disagrees across midnight, so a chore due at a late local time - stored on the next UTC day - would
+  have read as a move and been refused outright, which is the whole failure this looser rule exists
+  to avoid. Reading both sides the same way is what makes that class of bug structurally impossible
+  rather than merely handled.
+- **`GroupClock` is the only thing that reads a group's zone**, and every rule about which *day*
+  something falls on goes through it: what day it is there (`today`), which of its days a stored
+  moment belongs to (`dayOf`), and when one of its days begins (`startOfDay`). It **throws rather
+  than defaulting to UTC** for a group without a zone - a default there is precisely the
+  one-calendar-for-everybody behaviour the column was added to replace. `startOfDay` goes through
+  `atStartOfDay(zone)`, so a day whose midnight the clocks skip gets its first real instant instead
+  of one that never happened, which is what makes a boundary built from it exact every day of the
+  year. Its own component for the same reason as `RecurrenceSchedule`: arithmetic over a date and
+  the clock, shared by four rules, provable without a mock.
+- **The due-date rule is judged on the group's own clock**, not the caller's. The offset on the field
+  still says which *moment* the caller meant; the group's zone says which of its days that moment
+  falls on. Judged on the caller's offset instead, somebody west of the group could store a time the
+  group's calendar had already gone past. Its own component for the same reason as
+  `RecurrenceSchedule` - arithmetic over a date and the clock, so both write paths share one rule and
+  it is provable without a mock.
 - **The row is locked before anything is read off it** (`TaskRepository.findForUpdateByUid`, which is
   graph-free because `FOR UPDATE` cannot be applied to the nullable side of an outer join). The
   `exists` check on `(task_id, due_date)` is **not** the double-tap guard - behind the lock a second
@@ -1663,7 +1680,7 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 
 **Tested**: business rules, edge cases, security boundaries, error paths. **Not tested**: getters/builders/Lombok, Spring wiring, repository queries (integration work, not yet), and controller serialization beyond authorization - a `@WebMvcTest` slice asserts `@PreAuthorize` wiring and route precedence, not payload shaping, with no DB, the caller injected per request and method security behind a permissive chain (`MethodSecuritySliceConfig`).
 
-**1490 tests across 108 classes.** Scope per class below - open the class for its case list.
+**1501 tests across 109 classes.** Scope per class below - open the class for its case list.
 
 *auth* - `JwtServiceTest` 11 (generation, tampered/expired/wrong-secret, claims incl. the role's `USER` default) · `AuthServiceTest` 14 (register and every login rejection; a wrong password hides an unverified account, OAuth-only answers generically, a factor returns a challenge instead of tokens) · `JwtAuthenticationFilterTest` 6 (a valid token sets the principal from claims with no DB read; anything else passes through anonymously) · `VerificationServiceTest` 8 · `RefreshTokenServiceTest` 14 (hashed storage, rotation keeping the device and delegating the touch, each refusal revoking what it should) · `PasswordResetServiceTest` 7 · `GoogleOAuthServiceTest` 19 (provisioning, linking, and every refusal incl. nonce mismatch; an oversized Google profile clipped to the columns) · `AccountServiceTest` 26 (the six self-service paths, the second factor on all three that need one) · `AccountControllerSecurityTest` 4 · `AccountSecurityTest` 4.
 
@@ -1705,7 +1722,7 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 - `GroupControllerSecurityTest` 34 / `UserControllerSecurityTest` 15 - the only places a parameter object's and a field bound's validation are provable end to end, and that `status=ALL` is not a way past the roster's gate.
 - `UploadServiceTest` 50 - each refusal also asserts the bucket was **never asked**; an unstubbed bucket throws on its own and would let the test pass without the check it names.
 
-Total: **1490 tests** across 108 test classes. Controller authorization is covered by `@WebMvcTest` security slices (no DB; caller injected per-request, method security behind a permissive filter chain — see `MethodSecuritySliceConfig`).
+Total: **1501 tests** across 109 test classes. Controller authorization is covered by `@WebMvcTest` security slices (no DB; caller injected per-request, method security behind a permissive filter chain — see `MethodSecuritySliceConfig`).
 
 ### What's NOT in the codebase yet
 

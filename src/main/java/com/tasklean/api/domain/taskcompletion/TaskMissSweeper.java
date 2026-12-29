@@ -5,6 +5,8 @@ import com.tasklean.api.domain.auditlog.AuditAction;
 import com.tasklean.api.domain.auditlog.AuditChanges;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.group.Group;
+import com.tasklean.api.domain.group.GroupClock;
 import com.tasklean.api.domain.task.RecurrenceSchedule;
 import com.tasklean.api.domain.task.RecurrenceType;
 import com.tasklean.api.domain.task.TaskAssignmentReset;
@@ -20,7 +22,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
@@ -28,7 +29,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Writes off the rounds nobody did, as soon as each one's day has passed. The round stays
+ * Writes off the rounds nobody did, shortly after each one's due moment. The round stays
  * recordable: the anchor is left parked on it until its successor comes due, so a chore done late
  * reuses the row written here rather than being refused.
  *
@@ -55,6 +56,7 @@ public class TaskMissSweeper {
     private final TaskNotifications taskNotifications;
     private final AuditLogService auditLogService;
     private final TaskSweepProperties properties;
+    private final GroupClock groupClock;
     private final Clock clock;
 
     // One transaction per chore, through a template rather than @Transactional: calling an
@@ -68,6 +70,7 @@ public class TaskMissSweeper {
                            TaskNotifications taskNotifications,
                            AuditLogService auditLogService,
                            TaskSweepProperties properties,
+                           GroupClock groupClock,
                            Clock clock,
                            PlatformTransactionManager transactionManager) {
         this.taskRepository = taskRepository;
@@ -77,12 +80,15 @@ public class TaskMissSweeper {
         this.taskNotifications = taskNotifications;
         this.auditLogService = auditLogService;
         this.properties = properties;
+        this.groupClock = groupClock;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    /** Scheduled write-off — records the rounds whose day has passed, hourly. */
-    @Scheduled(fixedRate = 60 * 60 * 1000) // hourly
+    /** Scheduled write-off — records the rounds whose due moment has gone by, every half hour. */
+    // The same half-hour grid the app puts due times on, which is what makes a write-off land on
+    // time rather than up to one step late.
+    @Scheduled(fixedRate = 30 * 60 * 1000)
     public void sweepMissedRounds() {
         List<String> uids = taskRepository.findUidsWithRoundPast(
                 cutoff(), TaskStatus.OPEN, ROLLING, Limit.of(properties.getBatch()));
@@ -111,6 +117,10 @@ public class TaskMissSweeper {
         if (task == null || !sweepable(task)) {
             return 0;
         }
+
+        // Already loaded for the notification and the trail below, so reading its zone for the
+        // roll-stop costs nothing on the path that writes anything.
+        Group group = task.getGroup();
 
         int written = 0;
         int steps = 0;
@@ -143,7 +153,7 @@ public class TaskMissSweeper {
             // The anchor stays on the missed round until its successor comes due. That is what
             // keeps it recordable: a chore done late lands on the round it was actually for,
             // reusing the row written here rather than being refused as not yet due.
-            if (next == null || next.toLocalDate().isAfter(LocalDate.now(clock))) {
+            if (next == null || groupClock.dayOf(group, next).isAfter(groupClock.today(group))) {
                 break;
             }
             task.setNextDueDate(next);
@@ -188,15 +198,14 @@ public class TaskMissSweeper {
                 && isPast(task.getNextDueDate());
     }
 
-    // By date, exactly as the recording guard compares it: a chore is recordable for the whole of
-    // its due date, so it is written off only once a later day has started. Comparing instants
-    // would write off a chore due this evening.
+    // By instant, the grace past the due moment: the app sends a real deadline. The same everywhere,
+    // which is what lets the work list ask one zone-free question for every group at once.
     private boolean isPast(LocalDateTime dueDate) {
-        return dueDate != null && dueDate.toLocalDate()
-                .isBefore(LocalDate.now(clock).minusDays(properties.getGraceDays()));
+        return dueDate != null && dueDate.isBefore(cutoff());
     }
 
+    // The same comparison the work list makes, so the two cannot disagree about one round.
     private LocalDateTime cutoff() {
-        return LocalDate.now(clock).minusDays(properties.getGraceDays()).atStartOfDay();
+        return LocalDateTime.now(clock).minus(properties.getGrace());
     }
 }

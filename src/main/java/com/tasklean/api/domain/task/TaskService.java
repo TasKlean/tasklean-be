@@ -164,7 +164,7 @@ public class TaskService {
                 .filter(member -> Boolean.TRUE.equals(member.getIsActive()))
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.GROUP_MEMBER_NOT_FOUND));
 
-        dueDateRule.requireNotPast(request.getNextDueDate());
+        dueDateRule.requireNotPast(request.getNextDueDate(), group);
         LocalDateTime nextDueDate = utc(request.getNextDueDate());
         requireDueDateForRecurrence(request.getRecurrenceType(), nextDueDate);
         List<Tag> tags = tagResolver.resolve(group, request.getTagNames());
@@ -232,7 +232,7 @@ public class TaskService {
 
         // Against the date the chore already has, not against today alone: an overdue chore must
         // stay editable, and a missed round keeps its anchor parked in the past by design.
-        dueDateRule.requireNotMovedIntoPast(request.getNextDueDate(), task.getNextDueDate());
+        dueDateRule.requireNotMovedIntoPast(request.getNextDueDate(), task.getNextDueDate(), group);
         LocalDateTime nextDueDate = utc(request.getNextDueDate());
         requireDueDateForRecurrence(request.getRecurrenceType(), nextDueDate);
 

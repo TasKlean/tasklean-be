@@ -2,6 +2,7 @@ package com.tasklean.api.domain.taskstats;
 
 import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
+import com.tasklean.api.domain.group.GroupClock;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.groupmember.GroupMember;
@@ -53,6 +54,9 @@ class TaskStatsServiceTest {
 
     @Spy
     private Clock clock = Clock.systemUTC();
+    // Real, not mocked: the week it derives is what these tests are checking.
+    @Spy
+    private GroupClock groupClock = new GroupClock(Clock.systemUTC());
 
     @InjectMocks
     private TaskStatsService taskStatsService;
@@ -192,7 +196,8 @@ class TaskStatsServiceTest {
 
     private void groupExists() {
         when(groupRepository.findByUidAndIsActiveTrue(GROUP_UID))
-                .thenReturn(Optional.of(Group.builder().idGroup(GROUP_ID).uid(GROUP_UID).build()));
+                .thenReturn(Optional.of(
+                        Group.builder().idGroup(GROUP_ID).uid(GROUP_UID).timeZone("UTC").build()));
     }
 
     private void rosterIs(GroupMember... members) {

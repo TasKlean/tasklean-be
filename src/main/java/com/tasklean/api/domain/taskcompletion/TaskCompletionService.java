@@ -11,6 +11,8 @@ import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.upload.PhotoUrls;
 import com.tasklean.api.domain.upload.UploadService;
+import com.tasklean.api.domain.group.Group;
+import com.tasklean.api.domain.group.GroupClock;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
 import com.tasklean.api.domain.task.TaskNotifications;
@@ -59,6 +61,7 @@ public class TaskCompletionService {
     private final UploadService uploadService;
     private final PhotoUrls photoUrls;
     private final Clock clock;
+    private final GroupClock groupClock;
     private final TaskNotifications taskNotifications;
 
     /**
@@ -367,13 +370,15 @@ public class TaskCompletionService {
      * future, and the round it recorded is then the newest entry and not yet passed, so a second
      * request has nothing left it may record.
      *
-     * <p>Compared by date rather than by instant. A due date carries the time of day the chore was
-     * created at, which is an artefact rather than a deadline - comparing instants would leave a
-     * chore due Saturday unrecordable until Saturday evening.
+     * <p>Compared by date rather than by instant, and in the <em>group's</em> zone. A chore is
+     * there to be done on its day, so one due at 15:00 must be tickable that morning; and the day
+     * it falls on is the group's, not the server's, or a household east of UTC cannot record its
+     * own chore until the afternoon and one west of UTC can record tomorrow's today.
      */
     private void requireRecordable(Task task, TaskOutcome outcome, LocalDateTime dueDate) {
-        LocalDate today = LocalDate.now(clock);
-        if (dueDate == null || !dueDate.toLocalDate().isAfter(today)) {
+        Group group = task.getGroup();
+        LocalDate today = groupClock.today(group);
+        if (dueDate == null || !groupClock.dayOf(group, dueDate).isAfter(today)) {
             return;
         }
         if (outcome != TaskOutcome.DONE) {
@@ -386,7 +391,7 @@ public class TaskCompletionService {
         // the lock, so the round a concurrent caller recorded is one this one can see.
         boolean alreadyAhead = taskCompletionRepository.findLatestByTask(task.getIdTask())
                 .map(TaskCompletion::getDueDate)
-                .map(round -> !round.toLocalDate().isBefore(today))
+                .map(round -> !groupClock.dayOf(group, round).isBefore(today))
                 .orElse(false);
         if (alreadyAhead) {
             throw new BusinessRuleException("This chore has already been done ahead of schedule",

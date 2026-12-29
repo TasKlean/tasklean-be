@@ -13,6 +13,7 @@ import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.category.Category;
 import com.tasklean.api.domain.category.CategoryRepository;
+import com.tasklean.api.domain.group.GroupClock;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.groupmember.GroupMember;
@@ -91,7 +92,7 @@ class TaskServiceTest {
     private RecurrenceSchedule recurrenceSchedule = new RecurrenceSchedule();
     // Real too, so a refused due date is proven at the service rather than at a mock.
     @Spy
-    private DueDateRule dueDateRule = new DueDateRule(Clock.systemUTC());
+    private DueDateRule dueDateRule = new DueDateRule(new GroupClock(Clock.systemUTC()));
     @Mock
     private TaskNotifications taskNotifications;
     @Mock
@@ -111,7 +112,7 @@ class TaskServiceTest {
     private static final Long AUTHOR_ID = 5L;
 
     private Group group() {
-        return Group.builder().idGroup(GROUP_ID).uid("grp-1").isActive(true).build();
+        return Group.builder().idGroup(GROUP_ID).uid("grp-1").isActive(true).timeZone("UTC").build();
     }
 
     private GroupMember member(Long id) {

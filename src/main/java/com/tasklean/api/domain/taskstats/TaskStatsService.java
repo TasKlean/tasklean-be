@@ -4,6 +4,7 @@ import com.tasklean.api.common.ErrorMessages;
 import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.group.Group;
+import com.tasklean.api.domain.group.GroupClock;
 import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -39,6 +41,7 @@ public class TaskStatsService {
     private final TaskCompletionRepository taskCompletionRepository;
     private final GroupMemberRepository groupMemberRepository;
     private final GroupRepository groupRepository;
+    private final GroupClock groupClock;
     private final Clock clock;
 
     /**
@@ -57,7 +60,7 @@ public class TaskStatsService {
         Group group = groupRepository.findByUidAndIsActiveTrue(groupUid)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.GROUP_NOT_FOUND));
 
-        Window window = window(query);
+        Window window = window(query, group);
         Map<Long, MemberMinutes> done = taskCompletionRepository
                 .sumMinutesPerMember(group.getIdGroup(), window.from(), window.to()).stream()
                 .collect(Collectors.toMap(MemberMinutes::getMemberId, Function.identity()));
@@ -105,26 +108,26 @@ public class TaskStatsService {
     }
 
     // Half-open, so adjacent windows cannot both claim a round recorded on the boundary.
-    private Window window(TaskStatsQueryRequest query) {
+    private Window window(TaskStatsQueryRequest query, Group group) {
         LocalDateTime from = utc(query.getDateFrom());
         LocalDateTime to = utc(query.getDateTo());
         if (from != null && to != null && !to.isAfter(from)) {
             throw new InvalidRequestException("dateTo must come after dateFrom");
         }
         if (from == null && to == null) {
-            return currentWeek();
+            return currentWeek(group);
         }
         // One bound given: the other opens, so "everything since Monday" needs no second parameter.
         return new Window(from == null ? LocalDateTime.of(1970, 1, 1, 0, 0) : from,
                 to == null ? LocalDateTime.now(clock).plusDays(1) : to);
     }
 
-    // Monday to Monday in UTC. A naive default cannot know the caller's offset, so a household that
-    // wants its own local week sends the range instead of relying on this.
-    private Window currentWeek() {
-        LocalDateTime monday = LocalDateTime.now(clock)
-                .with(DayOfWeek.MONDAY).toLocalDate().atStartOfDay();
-        return new Window(monday, monday.plusWeeks(1));
+    // Monday to Monday on the group's calendar, each end converted on its own: a week holding a
+    // clock change is an hour short or long, so adding seven days would land beside the boundary.
+    private Window currentWeek(Group group) {
+        LocalDate monday = groupClock.today(group).with(DayOfWeek.MONDAY);
+        return new Window(groupClock.startOfDay(group, monday),
+                groupClock.startOfDay(group, monday.plusWeeks(1)));
     }
 
     // The column holds UTC with no zone of its own, so the caller's offset is applied here rather

@@ -8,6 +8,7 @@ import com.tasklean.api.domain.auditlog.AuditChanges;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditFieldChange;
 import com.tasklean.api.domain.auditlog.AuditLogService;
+import com.tasklean.api.domain.group.GroupClock;
 import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
@@ -38,6 +39,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -53,6 +55,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -92,6 +95,10 @@ class TaskCompletionServiceTest {
     private PhotoUrls photoUrls;
     @Spy
     private Clock clock = Clock.systemUTC();
+    // Real, not mocked: dayOf reads no clock, so the zone arithmetic stays genuine. A test wanting a
+    // particular calendar pins today(), a spy's field being replaced after the initializers run.
+    @Spy
+    private GroupClock groupClock = new GroupClock(Clock.systemUTC());
     @InjectMocks
     private TaskCompletionService taskCompletionService;
 
@@ -106,7 +113,7 @@ class TaskCompletionServiceTest {
     private GroupMember member(Long id) {
         return GroupMember.builder().idGroupMember(id).isActive(true)
                 .user(User.builder().idUser(CALLER_USER_ID).name("Bob").build())
-                .group(Group.builder().idGroup(GROUP_ID).build())
+                .group(Group.builder().idGroup(GROUP_ID).timeZone("UTC").build())
                 .build();
     }
 
@@ -120,7 +127,7 @@ class TaskCompletionServiceTest {
     private Task task() {
         return Task.builder().idTask(TASK_ID).uid(TASK_UID).name("Clean").status(TaskStatus.TODO)
                 .nextDueDate(DUE).estimatedTimeMinutes(15)
-                .group(Group.builder().idGroup(GROUP_ID).uid("grp-1").build())
+                .group(Group.builder().idGroup(GROUP_ID).uid("grp-1").timeZone("UTC").build())
                 .build();
     }
 
@@ -820,6 +827,47 @@ class TaskCompletionServiceTest {
     }
 
     @Test
+    void complete_roundStoredOnTheNextUtcDate_isStillTodayWhereTheGroupIs() {
+        // 01:00 UTC on the 26th is the 25th in New York, so this round is due today there while the
+        // stored value's own date says tomorrow - read off that date, it looked like a second tap.
+        doReturn(LocalDate.parse("2026-11-25")).when(groupClock).today(any());
+        Task task = repeating();
+        task.getGroup().setTimeZone("America/New_York");
+        task.setNextDueDate(LocalDateTime.parse("2026-11-26T01:00"));
+        locked(task);
+        callerIsMember();
+        completionSaves();
+
+        taskCompletionService.complete(TASK_UID, new CompleteTaskRequest(), CALLER_USER_ID);
+
+        assertThat(saved().getOutcome()).isEqualTo(TaskOutcome.DONE);
+        // It never even looks for an earlier round: the round is due today where the group is, so
+        // the guard returns before the early-completion branch it used to fall into.
+        verify(taskCompletionRepository, never()).findLatestByTask(TASK_ID);
+    }
+
+    @Test
+    void complete_groupBehindUtc_stillRefusesARoundThatIsTomorrowWhereItIs() {
+        // The mirror: 02:00 UTC is still the 24th in New York, so the round really is tomorrow's and
+        // the entry really is today's. On the server's calendar both read as one day, letting it through.
+        doReturn(LocalDate.parse("2026-11-24")).when(groupClock).today(any());
+        Task task = repeating();
+        task.getGroup().setTimeZone("America/New_York");
+        task.setNextDueDate(LocalDateTime.parse("2026-11-25T14:00"));
+        lockedWithoutSaving(task);
+        callerIsMember();
+        when(taskCompletionRepository.findLatestByTask(TASK_ID))
+                .thenReturn(Optional.of(entry(99L, LocalDateTime.parse("2026-11-24T14:00"))));
+
+        assertThatThrownBy(() -> taskCompletionService.complete(
+                TASK_UID, new CompleteTaskRequest(), CALLER_USER_ID))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("ahead of schedule");
+
+        verify(taskCompletionRepository, never()).save(any(TaskCompletion.class));
+    }
+
+    @Test
     void complete_whenARoundWasAlreadyDoneAhead_isRefused() {
         Task ahead = repeating();
         ahead.setNextDueDate(LocalDateTime.now(ZoneOffset.UTC).plusDays(10));
@@ -870,8 +918,8 @@ class TaskCompletionServiceTest {
 
         taskCompletionService.complete(TASK_UID, new CompleteTaskRequest(), CALLER_USER_ID);
 
-        // Compared by date, not by instant. A due date carries the time of day the chore was created
-        // at, so comparing instants would leave a chore due today unrecordable until that hour.
+        // Compared by date, not by instant: a task is there to be done on its day, so one due at
+        // 15:00 has to be tickable that morning rather than only from 15:00.
         assertThat(saved().getOutcome()).isEqualTo(TaskOutcome.DONE);
     }
 
