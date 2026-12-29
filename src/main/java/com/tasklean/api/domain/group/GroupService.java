@@ -17,6 +17,7 @@ import com.tasklean.api.domain.groupmember.GroupMemberRepository;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository.GroupMemberCount;
 import com.tasklean.api.domain.groupmember.GroupMemberService;
 import com.tasklean.api.domain.groupmember.GroupRole;
+import com.tasklean.api.domain.task.TaskTimeZoneShift;
 import com.tasklean.api.domain.upload.UploadService;
 import com.tasklean.api.domain.user.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -50,6 +51,7 @@ public class GroupService {
     private final UploadService uploadService;
     private final GroupNotifications groupNotifications;
     private final MyGroupFilter myGroupFilter;
+    private final TaskTimeZoneShift taskTimeZoneShift;
     private final Clock clock;
 
     /**
@@ -218,8 +220,10 @@ public class GroupService {
     }
 
     /**
-     * Updates a group's name, description, and photo. A photo uid is only accepted once its
-     * object has been checked against what was signed for; sending none clears the picture.
+     * Updates a group's name, description, photo and time zone. A photo uid is only accepted once
+     * its object has been checked against what was signed for; sending none clears the picture.
+     * Correcting the zone optionally rewrites every outstanding due moment so each task keeps the
+     * time of day it reads at, which {@code keepTaskTimes} asks for.
      *
      * @param uid          the group's public UID
      * @param request      the new group details
@@ -230,7 +234,13 @@ public class GroupService {
      */
     @Transactional
     public GroupResponse updateGroup(String uid, GroupRequest request, Long callerUserId) {
-        Group group = requireActiveGroup(uid);
+        // Locked rather than read: correcting the zone converts every task's due moment, so two
+        // admins correcting at once would each read the old zone and shift by their own delta.
+        Group group = groupRepository.findForUpdateByUid(uid)
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.GROUP_NOT_FOUND));
+        // Read before the tracked sets, which apply the new zone in place and leave nothing to
+        // convert the stored moments from.
+        String previousZone = group.getTimeZone();
         // Resolved before the tracked sets so the old uid is still readable as the previous value.
         String photoUid = uploadService.attachGroupPhoto(request.getPhotoUid(), group, callerUserId);
         AuditChanges changes = AuditChanges.create()
@@ -242,6 +252,13 @@ public class GroupService {
                 .setVisible("timeZone", group::getTimeZone, group::setTimeZone,
                         request.getTimeZone());
         Group saved = groupRepository.save(group);
+        if (Boolean.TRUE.equals(request.getKeepTaskTimes())
+                && !previousZone.equals(saved.getTimeZone())) {
+            taskTimeZoneShift.keepTimesOfDay(saved, previousZone);
+            // The instruction, not a count: a request field and a flag, which is what the trail
+            // keeps values for. Without it nothing afterwards can say why a task's time moved.
+            changes.value("keepTaskTimes", true);
+        }
         auditLogService.recordEvent(AuditEntityType.GROUP, saved.getIdGroup(), AuditAction.UPDATE,
                 auditMessage(saved.getName(), "updated"), saved, changes);
         groupNotifications.groupUpdated(saved,

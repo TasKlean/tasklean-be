@@ -32,4 +32,12 @@ public class GroupRequest {
     @Size(min = 1, max = FieldLimits.TIME_ZONE)
     @ValidTimeZone
     private String timeZone;
+
+    /**
+     * Whether correcting the time zone should keep every outstanding task reading at the time of
+     * day it reads at now, by rewriting the stored moments. Absent means no, and the moments then
+     * stay put so each task reads at a different hour. Ignored on create, there being no tasks yet,
+     * and whenever the zone is unchanged.
+     */
+    private Boolean keepTaskTimes;
 }

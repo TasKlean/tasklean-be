@@ -380,6 +380,20 @@ read and undo one entry.
   of one that never happened, which is what makes a boundary built from it exact every day of the
   year. Its own component for the same reason as `RecurrenceSchedule`: arithmetic over a date and
   the clock, shared by four rules, provable without a mock.
+- **A corrected zone may take the tasks with it** (`keepTaskTimes`). What is stored is the moment,
+  not the hour somebody typed, so changing the zone alone leaves every task reading at a different
+  time of day. That is right for a household that has actually moved and wrong for a zone recorded
+  wrong in the first place, and only the admin knows which - hence a flag on the request rather than
+  a rule. `TaskTimeZoneShift` reads each outstanding moment on the old clock and writes the same
+  reading back on the new one, which is why `updateGroup` captures the previous zone **before** the
+  tracked sets apply the new one: taken afterwards there is nothing left to convert from. It locks
+  the group, two admins correcting at once each shifting by their own delta being unrecoverable
+  afterwards. Only the round a task is **parked** on moves with it - without that the sweep would
+  write the same round off twice and a late completion would duplicate it - while every earlier
+  round is history and is neither read nor moved. A destination already holding an active round is
+  skipped and logged, `uq_tc_task_due` ruling the move out and a forced one parking the anchor on a
+  round nothing can resolve. The trail keeps the **instruction**, not a count: a request field and a
+  flag, where a count would read as a property the group does not have.
 - **The due-date rule is judged on the group's own clock**, not the caller's. The offset on the field
   still says which *moment* the caller meant; the group's zone says which of its days that moment
   falls on. Judged on the caller's offset instead, somebody west of the group could store a time the
@@ -1680,7 +1694,7 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 
 **Tested**: business rules, edge cases, security boundaries, error paths. **Not tested**: getters/builders/Lombok, Spring wiring, repository queries (integration work, not yet), and controller serialization beyond authorization - a `@WebMvcTest` slice asserts `@PreAuthorize` wiring and route precedence, not payload shaping, with no DB, the caller injected per request and method security behind a permissive chain (`MethodSecuritySliceConfig`).
 
-**1501 tests across 109 classes.** Scope per class below - open the class for its case list.
+**1510 tests across 110 classes.** Scope per class below - open the class for its case list.
 
 *auth* - `JwtServiceTest` 11 (generation, tampered/expired/wrong-secret, claims incl. the role's `USER` default) · `AuthServiceTest` 14 (register and every login rejection; a wrong password hides an unverified account, OAuth-only answers generically, a factor returns a challenge instead of tokens) · `JwtAuthenticationFilterTest` 6 (a valid token sets the principal from claims with no DB read; anything else passes through anonymously) · `VerificationServiceTest` 8 · `RefreshTokenServiceTest` 14 (hashed storage, rotation keeping the device and delegating the touch, each refusal revoking what it should) · `PasswordResetServiceTest` 7 · `GoogleOAuthServiceTest` 19 (provisioning, linking, and every refusal incl. nonce mismatch; an oversized Google profile clipped to the columns) · `AccountServiceTest` 26 (the six self-service paths, the second factor on all three that need one) · `AccountControllerSecurityTest` 4 · `AccountSecurityTest` 4.
 
@@ -1722,7 +1736,7 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 - `GroupControllerSecurityTest` 34 / `UserControllerSecurityTest` 15 - the only places a parameter object's and a field bound's validation are provable end to end, and that `status=ALL` is not a way past the roster's gate.
 - `UploadServiceTest` 50 - each refusal also asserts the bucket was **never asked**; an unstubbed bucket throws on its own and would let the test pass without the check it names.
 
-Total: **1501 tests** across 109 test classes. Controller authorization is covered by `@WebMvcTest` security slices (no DB; caller injected per-request, method security behind a permissive filter chain — see `MethodSecuritySliceConfig`).
+Total: **1510 tests** across 110 test classes. Controller authorization is covered by `@WebMvcTest` security slices (no DB; caller injected per-request, method security behind a permissive filter chain — see `MethodSecuritySliceConfig`).
 
 ### What's NOT in the codebase yet
 

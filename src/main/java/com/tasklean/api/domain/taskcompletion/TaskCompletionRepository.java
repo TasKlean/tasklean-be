@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -134,6 +135,25 @@ public interface TaskCompletionRepository extends JpaRepository<TaskCompletion, 
      * @return that round's row, or empty if nothing has been recorded against it
      */
     Optional<TaskCompletion> findByTaskIdTaskAndDueDateAndIsActiveTrue(Long taskId, LocalDateTime dueDate);
+
+    /**
+     * The live rounds of these chores that sit on any of these due moments. A time zone correction
+     * asks it once for both halves of its job: a row on a chore's <em>current</em> anchor is the
+     * round that has to move with it, and a row on where that anchor is <em>going</em> means the
+     * destination is taken. The pairing is done by the caller, so a row matching one chore's moment
+     * under another chore is simply ignored.
+     *
+     * @param taskIds  the chores to look at
+     * @param dueDates the moments of interest - the current anchors and the ones they move to
+     * @return the matching live rounds
+     */
+    @Query("""
+            select tc from TaskCompletion tc
+            where tc.task.idTask in :taskIds
+              and tc.dueDate in :dueDates
+              and tc.isActive = true
+            """)
+    List<TaskCompletion> findActiveRoundsAt(Collection<Long> taskIds, Collection<LocalDateTime> dueDates);
     /**
      * Minutes and rounds each member completed in a household over a window, for the share.
      *

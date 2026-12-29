@@ -5675,6 +5675,10 @@
             "maxLength" : 2000,
             "minLength" : 0
           },
+          "keepTaskTimes" : {
+            "type" : "boolean",
+            "description" : "Whether correcting the time zone should keep every outstanding task reading at the time of\n day it reads at now, by rewriting the stored moments. Absent means no, and the moments then\n stay put so each task reads at a different hour. Ignored on create, there being no tasks yet,\n and whenever the zone is unchanged."
+          },
           "name" : {
             "type" : "string",
             "maxLength" : 255,

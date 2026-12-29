@@ -4,6 +4,8 @@ import com.tasklean.api.common.exception.BusinessRuleException;
 import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.auditlog.AuditChanges;
+import com.tasklean.api.domain.auditlog.AuditFieldChange;
+import com.tasklean.api.domain.task.TaskTimeZoneShift;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.group.dto.GroupRequest;
 import com.tasklean.api.domain.group.dto.GroupResponse;
@@ -71,6 +73,9 @@ class GroupServiceTest {
 
     @Mock
     private GroupNotifications groupNotifications;
+
+    @Mock
+    private TaskTimeZoneShift taskTimeZoneShift;
 
     @InjectMocks
     private GroupService groupService;
@@ -400,7 +405,7 @@ class GroupServiceTest {
     @Test
     void updateGroup_success() {
         Group existing = group();
-        when(groupRepository.findByUidAndIsActiveTrue("grp-1")).thenReturn(Optional.of(existing));
+        when(groupRepository.findForUpdateByUid("grp-1")).thenReturn(Optional.of(existing));
         when(groupRepository.save(any(Group.class))).thenAnswer(i -> i.getArgument(0));
 
         groupService.updateGroup("grp-1", updateRequest(), 1L);
@@ -417,7 +422,7 @@ class GroupServiceTest {
         GroupRequest unchanged = updateRequest();
         unchanged.setName(existing.getName());
         unchanged.setDescription(existing.getDescription());
-        when(groupRepository.findByUidAndIsActiveTrue("grp-1")).thenReturn(Optional.of(existing));
+        when(groupRepository.findForUpdateByUid("grp-1")).thenReturn(Optional.of(existing));
         when(groupRepository.save(any(Group.class))).thenAnswer(i -> i.getArgument(0));
 
         groupService.updateGroup("grp-1", unchanged, 1L);
@@ -453,7 +458,7 @@ class GroupServiceTest {
         Group existing = group();
         GroupRequest moved = updateRequest();
         moved.setTimeZone("America/New_York");
-        when(groupRepository.findByUidAndIsActiveTrue("grp-1")).thenReturn(Optional.of(existing));
+        when(groupRepository.findForUpdateByUid("grp-1")).thenReturn(Optional.of(existing));
         when(groupRepository.save(any(Group.class))).thenAnswer(i -> i.getArgument(0));
 
         groupService.updateGroup("grp-1", moved, 1L);
@@ -474,7 +479,7 @@ class GroupServiceTest {
         // What an edit form does on every unrelated edit. Reported as a change it would tell the
         // whole group their clock moved each time somebody fixed a typo.
         Group existing = group();
-        when(groupRepository.findByUidAndIsActiveTrue("grp-1")).thenReturn(Optional.of(existing));
+        when(groupRepository.findForUpdateByUid("grp-1")).thenReturn(Optional.of(existing));
         when(groupRepository.save(any(Group.class))).thenAnswer(i -> i.getArgument(0));
 
         groupService.updateGroup("grp-1", updateRequest(), 1L);
@@ -483,8 +488,55 @@ class GroupServiceTest {
     }
 
     @Test
+    void updateGroup_keepTaskTimes_movesTheTasksFromTheZoneTheGroupHad() {
+        Group existing = group();
+        GroupRequest moved = updateRequest();
+        moved.setTimeZone("America/New_York");
+        moved.setKeepTaskTimes(true);
+        when(groupRepository.findForUpdateByUid("grp-1")).thenReturn(Optional.of(existing));
+        when(groupRepository.save(any(Group.class))).thenAnswer(i -> i.getArgument(0));
+
+        groupService.updateGroup("grp-1", moved, 1L);
+
+        // The zone the stored moments were written against, read before the tracked sets replaced
+        // it: handed the new one there would be nothing to convert from.
+        verify(taskTimeZoneShift).keepTimesOfDay(existing, "Europe/Ljubljana");
+        assertThat(capturedChanges().entries())
+                .contains(AuditFieldChange.shown("keepTaskTimes", null, true));
+    }
+
+    @Test
+    void updateGroup_keepTaskTimesAbsent_leavesTheTasksWhereTheyAre() {
+        Group existing = group();
+        GroupRequest moved = updateRequest();
+        moved.setTimeZone("America/New_York");
+        when(groupRepository.findForUpdateByUid("grp-1")).thenReturn(Optional.of(existing));
+        when(groupRepository.save(any(Group.class))).thenAnswer(i -> i.getArgument(0));
+
+        groupService.updateGroup("grp-1", moved, 1L);
+
+        // Absent means no, so the moments stay and each task reads at a different hour.
+        verify(taskTimeZoneShift, never()).keepTimesOfDay(any(), any());
+        assertThat(capturedChanges().fields()).doesNotContain("keepTaskTimes");
+    }
+
+    @Test
+    void updateGroup_keepTaskTimesWithTheZoneUnchanged_movesNothing() {
+        Group existing = group();
+        GroupRequest same = updateRequest();
+        same.setKeepTaskTimes(true);
+        when(groupRepository.findForUpdateByUid("grp-1")).thenReturn(Optional.of(existing));
+        when(groupRepository.save(any(Group.class))).thenAnswer(i -> i.getArgument(0));
+
+        groupService.updateGroup("grp-1", same, 1L);
+
+        // An edit form sends the flag with every save, so the zone having moved is the condition.
+        verify(taskTimeZoneShift, never()).keepTimesOfDay(any(), any());
+    }
+
+    @Test
     void updateGroup_missing_throws() {
-        when(groupRepository.findByUidAndIsActiveTrue("nope")).thenReturn(Optional.empty());
+        when(groupRepository.findForUpdateByUid("nope")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> groupService.updateGroup("nope", updateRequest(), 1L))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
@@ -560,7 +612,7 @@ class GroupServiceTest {
     @Test
     void updateGroup_photo_storesWhateverTheAttachAllows() {
         Group existing = group();
-        when(groupRepository.findByUidAndIsActiveTrue("grp-1")).thenReturn(Optional.of(existing));
+        when(groupRepository.findForUpdateByUid("grp-1")).thenReturn(Optional.of(existing));
         when(groupRepository.save(any(Group.class))).thenAnswer(i -> i.getArgument(0));
         GroupRequest request = updateRequest();
         request.setPhotoUid("new-upload");
@@ -575,7 +627,7 @@ class GroupServiceTest {
     @Test
     void updateGroup_unusablePhoto_isNotSaved() {
         Group existing = group();
-        when(groupRepository.findByUidAndIsActiveTrue("grp-1")).thenReturn(Optional.of(existing));
+        when(groupRepository.findForUpdateByUid("grp-1")).thenReturn(Optional.of(existing));
         GroupRequest request = updateRequest();
         request.setPhotoUid("never-uploaded");
         when(uploadService.attachGroupPhoto("never-uploaded", existing, 1L))

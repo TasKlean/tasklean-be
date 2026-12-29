@@ -96,6 +96,24 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
     List<Task> findOpenAssignedTo(Long membershipId, Collection<TaskStatus> statuses);
 
     /**
+     * The live tasks in a household that are still waiting and carry a due moment - what a time
+     * zone correction has to convert. Finished and archived ones are left out: their due date is a
+     * record of when they were due, not a deadline anyone is still working to.
+     *
+     * @param groupId  the group's internal id
+     * @param statuses the states that still count as waiting to be done
+     * @return the matching tasks
+     */
+    @Query("""
+            select t
+            from Task t
+            where t.group.idGroup = :groupId
+              and t.isActive = true and t.status in :statuses
+              and t.nextDueDate is not null
+            """)
+    List<Task> findDatedOpenInGroup(Long groupId, Collection<TaskStatus> statuses);
+
+    /**
      * Every live chore the membership is the standing owner of, whatever its status. Unlike an
      * assignee on a finished chore, a default assignee records nobody's work - only who acts next.
      *
