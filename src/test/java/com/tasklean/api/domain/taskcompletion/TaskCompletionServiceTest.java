@@ -376,7 +376,7 @@ class TaskCompletionServiceTest {
         Task task = task();
         task.setRecurrenceType(RecurrenceType.WEEKLY);
         LocalDateTime nextWeek = DUE.plusWeeks(1);
-        when(recurrenceSchedule.rollForward(eq(RecurrenceType.WEEKLY), any(), eq(DUE), any()))
+        when(recurrenceSchedule.rollForward(eq(RecurrenceType.WEEKLY), any(), eq(DUE), any(), any()))
                 .thenReturn(nextWeek);
 
         TaskCompletionResponse response = complete(task);
@@ -418,7 +418,7 @@ class TaskCompletionServiceTest {
         assertThat(savedTask().getStatus()).isEqualTo(TaskStatus.COMPLETED);
         assertThat(savedTask().getDateCompleted()).isNotNull();
         assertThat(response.getTaskStatus()).isEqualTo(TaskStatus.COMPLETED);
-        verify(recurrenceSchedule, never()).rollForward(any(), any(), any(), any());
+        verify(recurrenceSchedule, never()).rollForward(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -472,7 +472,7 @@ class TaskCompletionServiceTest {
         locked(task);
         callerIsMember();
         completionSaves();
-        when(recurrenceSchedule.rollForward(any(), any(), eq(DUE), any())).thenReturn(DUE.plusDays(1));
+        when(recurrenceSchedule.rollForward(any(), any(), eq(DUE), any(), any())).thenReturn(DUE.plusDays(1));
 
         SkipTaskRequest request = new SkipTaskRequest();
         request.setNote("away this week");
@@ -816,14 +816,14 @@ class TaskCompletionServiceTest {
         locked(ahead);
         callerIsMember();
         completionSaves();
-        when(recurrenceSchedule.rollForward(any(), any(), any(), any())).thenReturn(due.plusWeeks(1));
+        when(recurrenceSchedule.rollForward(any(), any(), any(), any(), any())).thenReturn(due.plusWeeks(1));
 
         taskCompletionService.complete(TASK_UID, new CompleteTaskRequest(), CALLER_USER_ID);
 
         // Doing a chore before it is due is still work that happened, and it is recorded against
         // the round it was for - the roll counts from there, so the schedule does not slide.
         assertThat(saved().getDueDate()).isEqualTo(due);
-        verify(recurrenceSchedule).rollForward(any(), any(), eq(due), any());
+        verify(recurrenceSchedule).rollForward(any(), any(), eq(due), any(), any());
     }
 
     @Test
@@ -896,7 +896,7 @@ class TaskCompletionServiceTest {
         completionSaves();
         when(taskCompletionRepository.findLatestByTask(TASK_ID))
                 .thenReturn(Optional.of(entry(99L, LocalDateTime.now(ZoneOffset.UTC).minusDays(4))));
-        when(recurrenceSchedule.rollForward(any(), any(), any(), any())).thenReturn(due.plusWeeks(1));
+        when(recurrenceSchedule.rollForward(any(), any(), any(), any(), any())).thenReturn(due.plusWeeks(1));
 
         taskCompletionService.complete(TASK_UID, new CompleteTaskRequest(), CALLER_USER_ID);
 
@@ -913,7 +913,7 @@ class TaskCompletionServiceTest {
         locked(ahead);
         callerIsMember();
         completionSaves();
-        when(recurrenceSchedule.rollForward(any(), any(), any(), any()))
+        when(recurrenceSchedule.rollForward(any(), any(), any(), any(), any()))
                 .thenReturn(LocalDateTime.now(ZoneOffset.UTC).plusDays(7));
 
         taskCompletionService.complete(TASK_UID, new CompleteTaskRequest(), CALLER_USER_ID);

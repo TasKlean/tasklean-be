@@ -178,7 +178,7 @@ public class TaskService {
                 .priority(request.getPriority())
                 .recurrenceType(request.getRecurrenceType())
                 // Derived, never sent: a pattern a caller chose could contradict the due date.
-                .recurrencePattern(anchorFor(request.getRecurrenceType(), nextDueDate))
+                .recurrencePattern(anchorFor(request.getRecurrenceType(), nextDueDate, group))
                 .nextDueDate(nextDueDate)
                 .requiresPhotoProof(Boolean.TRUE.equals(request.getRequiresPhotoProof()))
                 .estimatedTimeMinutes(request.getEstimatedTimeMinutes())
@@ -303,7 +303,8 @@ public class TaskService {
 
         // Re-derived rather than tracked: the anchor is a restatement of the due date, so an entry
         // naming it would say the same thing twice.
-        task.setRecurrencePattern(anchorFor(task.getRecurrenceType(), task.getNextDueDate()));
+        task.setRecurrencePattern(
+                anchorFor(task.getRecurrenceType(), task.getNextDueDate(), task.getGroup()));
 
         Task saved = taskRepository.save(task);
         syncTags(saved, current, tags);
@@ -559,8 +560,9 @@ public class TaskService {
         return tags.stream().map(Tag::getIdTag).sorted().toList();
     }
 
-    private Map<String, Object> anchorFor(RecurrenceType type, LocalDateTime nextDueDate) {
-        return type == null ? null : recurrenceSchedule.anchorFor(type, nextDueDate);
+    private Map<String, Object> anchorFor(RecurrenceType type, LocalDateTime nextDueDate,
+                                          Group group) {
+        return type == null ? null : recurrenceSchedule.anchorFor(type, nextDueDate, group);
     }
 
     /**

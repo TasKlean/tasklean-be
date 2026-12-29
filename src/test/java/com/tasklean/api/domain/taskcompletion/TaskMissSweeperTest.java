@@ -69,7 +69,8 @@ class TaskMissSweeperTest {
     @Mock
     private TaskNotifications taskNotifications;
 
-    private final RecurrenceSchedule recurrenceSchedule = new RecurrenceSchedule();
+    private final RecurrenceSchedule recurrenceSchedule =
+            new RecurrenceSchedule(new GroupClock(clock));
     private final TaskAssignmentReset assignmentReset =
             new TaskAssignmentReset(mock(TaskNotifications.class));
     private final TaskSweepProperties properties = new TaskSweepProperties();

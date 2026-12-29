@@ -89,7 +89,8 @@ class TaskServiceTest {
     private TaskBoardFilter taskBoardFilter;
     // The real one: the anchor it derives is part of what these tests are checking.
     @Spy
-    private RecurrenceSchedule recurrenceSchedule = new RecurrenceSchedule();
+    private RecurrenceSchedule recurrenceSchedule =
+            new RecurrenceSchedule(new GroupClock(Clock.systemUTC()));
     // Real too, so a refused due date is proven at the service rather than at a mock.
     @Spy
     private DueDateRule dueDateRule = new DueDateRule(new GroupClock(Clock.systemUTC()));

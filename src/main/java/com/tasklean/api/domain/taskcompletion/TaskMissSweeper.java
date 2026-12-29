@@ -173,7 +173,8 @@ public class TaskMissSweeper {
     // would throw and cost the chore its whole sweep.
     private LocalDateTime nextRound(Task task, LocalDateTime due) {
         return ROLLING.contains(task.getRecurrenceType())
-                ? recurrenceSchedule.next(task.getRecurrenceType(), task.getRecurrencePattern(), due)
+                ? recurrenceSchedule.next(task.getRecurrenceType(), task.getRecurrencePattern(),
+                        due, task.getGroup())
                 : null;
     }
 

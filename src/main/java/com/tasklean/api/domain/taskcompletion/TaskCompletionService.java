@@ -418,7 +418,7 @@ public class TaskCompletionService {
             return;
         }
         task.setNextDueDate(recurrenceSchedule.rollForward(task.getRecurrenceType(),
-                task.getRecurrencePattern(), dueDate, LocalDateTime.now(clock)));
+                task.getRecurrencePattern(), dueDate, LocalDateTime.now(clock), task.getGroup()));
         task.setStatus(TaskStatus.TODO);
     }
 
