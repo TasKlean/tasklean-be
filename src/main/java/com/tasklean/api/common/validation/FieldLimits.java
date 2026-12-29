@@ -64,6 +64,12 @@ public final class FieldLimits {
     /** The icon column on "category" — a name the frontend resolves to a glyph. */
     public static final int ICON = 50;
 
+    /**
+     * An IANA zone name. The longest the database carries is "America/Argentina/ComodRivadavia" at
+     * 32 characters, so this is roomy on purpose - the zone database gains names.
+     */
+    public static final int TIME_ZONE = 64;
+
     /** A free-text description. The column is TEXT, so this bound is ours, not Postgres's. */
     public static final int DESCRIPTION = 2000;
 

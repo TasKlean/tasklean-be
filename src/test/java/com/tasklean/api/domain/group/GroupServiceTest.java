@@ -103,6 +103,7 @@ class GroupServiceTest {
 
     private Group group() {
         return Group.builder().idGroup(10L).uid("grp-1").name("Home")
+                .timeZone("Europe/Ljubljana")
                 .inviteCode("JOIN1234").isActive(true).build();
     }
 
@@ -124,6 +125,8 @@ class GroupServiceTest {
         GroupRequest r = new GroupRequest();
         r.setName("Renamed");
         r.setDescription("desc");
+        // The group's own zone, which is what an edit form sends when it is not changing it.
+        r.setTimeZone("Europe/Ljubljana");
         return r;
     }
 
@@ -421,6 +424,62 @@ class GroupServiceTest {
 
         // Empty rather than absent - AuditLogServiceTest covers it writing no entry.
         assertThat(capturedChanges().fields()).isEmpty();
+    }
+
+    @Test
+    void createGroup_always_storesTheGroupsTimeZone() {
+        GroupRequest request = new GroupRequest();
+        request.setName("Home");
+        request.setTimeZone("America/New_York");
+
+        when(groupRepository.existsByInviteCode(any())).thenReturn(false);
+        when(groupRepository.save(any(Group.class))).thenAnswer(i -> {
+            Group g = i.getArgument(0);
+            g.setIdGroup(10L);
+            return g;
+        });
+        when(userRepository.getReferenceById(1L)).thenReturn(User.builder().idUser(1L).build());
+        when(groupMemberRepository.save(any(GroupMember.class))).thenAnswer(i -> i.getArgument(0));
+
+        groupService.createGroup(request, 1L);
+
+        ArgumentCaptor<Group> captor = ArgumentCaptor.forClass(Group.class);
+        verify(groupRepository).save(captor.capture());
+        assertThat(captor.getValue().getTimeZone()).isEqualTo("America/New_York");
+    }
+
+    @Test
+    void updateGroup_aNewTimeZone_isTrackedWithBothValues() {
+        Group existing = group();
+        GroupRequest moved = updateRequest();
+        moved.setTimeZone("America/New_York");
+        when(groupRepository.findByUidAndIsActiveTrue("grp-1")).thenReturn(Optional.of(existing));
+        when(groupRepository.save(any(Group.class))).thenAnswer(i -> i.getArgument(0));
+
+        groupService.updateGroup("grp-1", moved, 1L);
+
+        assertThat(existing.getTimeZone()).isEqualTo("America/New_York");
+        // Values shown, not names only: a zone is a presentational token, and knowing which clock a
+        // group moved from is the whole use of the entry.
+        assertThat(capturedChanges().entries())
+                .anySatisfy(entry -> {
+                    assertThat(entry.field()).isEqualTo("timeZone");
+                    assertThat(entry.from()).isEqualTo("Europe/Ljubljana");
+                    assertThat(entry.to()).isEqualTo("America/New_York");
+                });
+    }
+
+    @Test
+    void updateGroup_theSameTimeZoneResent_isNotReportedAsChanged() {
+        // What an edit form does on every unrelated edit. Reported as a change it would tell the
+        // whole group their clock moved each time somebody fixed a typo.
+        Group existing = group();
+        when(groupRepository.findByUidAndIsActiveTrue("grp-1")).thenReturn(Optional.of(existing));
+        when(groupRepository.save(any(Group.class))).thenAnswer(i -> i.getArgument(0));
+
+        groupService.updateGroup("grp-1", updateRequest(), 1L);
+
+        assertThat(capturedChanges().fields()).doesNotContain("timeZone");
     }
 
     @Test

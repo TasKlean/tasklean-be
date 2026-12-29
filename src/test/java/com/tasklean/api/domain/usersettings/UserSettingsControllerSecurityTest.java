@@ -62,7 +62,7 @@ class UserSettingsControllerSecurityTest {
     @Test
     void getMySettings_authenticated_resolvesCallerFromToken() throws Exception {
         when(userSettingsService.getMySettings(1L))
-                .thenReturn(new UserSettingsResponse(Theme.DARK, AppLocale.SL));
+                .thenReturn(new UserSettingsResponse(Theme.DARK, AppLocale.SL, "Europe/Ljubljana", false));
 
         mockMvc.perform(get("/api/user-settings").with(as(1L)))
                 .andExpect(status().isOk())
@@ -81,7 +81,7 @@ class UserSettingsControllerSecurityTest {
     @Test
     void updateMySettings_authenticated_ok() throws Exception {
         when(userSettingsService.updateMySettings(eq(1L), any()))
-                .thenReturn(new UserSettingsResponse(Theme.LIGHT, AppLocale.DE));
+                .thenReturn(new UserSettingsResponse(Theme.LIGHT, AppLocale.DE, "Europe/Ljubljana", false));
 
         mockMvc.perform(put("/api/user-settings")
                         .with(as(1L))
@@ -96,7 +96,7 @@ class UserSettingsControllerSecurityTest {
     @Test
     void updateMySettings_actsOnTheCallerFromTheToken_notAnotherUser() throws Exception {
         when(userSettingsService.updateMySettings(eq(7L), any()))
-                .thenReturn(new UserSettingsResponse(Theme.DARK, AppLocale.EN));
+                .thenReturn(new UserSettingsResponse(Theme.DARK, AppLocale.EN, "Europe/Ljubljana", false));
 
         mockMvc.perform(put("/api/user-settings")
                         .with(as(7L))
@@ -112,7 +112,7 @@ class UserSettingsControllerSecurityTest {
     @Test
     void updateMySettings_bodyCarryingForeignIds_ignoresThemAndUsesTheToken() throws Exception {
         when(userSettingsService.updateMySettings(eq(1L), any()))
-                .thenReturn(new UserSettingsResponse(Theme.DARK, AppLocale.EN));
+                .thenReturn(new UserSettingsResponse(Theme.DARK, AppLocale.EN, "Europe/Ljubljana", false));
 
         // A client trying to retarget another user via the body: the request DTO has no id
         // fields at all, so these are silently dropped and the caller's own id is used.

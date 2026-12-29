@@ -5685,9 +5685,15 @@
             "description" : "The uid of an upload of yours, already PUT to the bucket; null clears the picture.",
             "maxLength" : 100,
             "minLength" : 0
+          },
+          "timeZone" : {
+            "type" : "string",
+            "description" : "The group's own clock, as an IANA name. Required on both create and update, a PUT carrying\n the whole group - so send the group's current zone when editing anything else, or an admin\n working from another country moves the whole group's clock.",
+            "maxLength" : 64,
+            "minLength" : 1
           }
         },
-        "required" : [ "name" ]
+        "required" : [ "name", "timeZone" ]
       },
       "GroupResponse" : {
         "type" : "object",
@@ -5727,6 +5733,10 @@
           },
           "photoUid" : {
             "type" : "string"
+          },
+          "timeZone" : {
+            "type" : "string",
+            "description" : "The group's own clock, as an IANA name — what a client needs to say what the group will see."
           },
           "uid" : {
             "type" : "string"
@@ -5900,6 +5910,10 @@
           },
           "photoUid" : {
             "type" : "string"
+          },
+          "timeZone" : {
+            "type" : "string",
+            "description" : "The group's own clock, so the board needs no second read to say what the group will see."
           },
           "uid" : {
             "type" : "string"
@@ -7040,7 +7054,7 @@
       },
       "UserSettingsRequest" : {
         "type" : "object",
-        "description" : "Request body for replacing the caller's settings — a full PUT, so both fields are required.",
+        "description" : "Request body for replacing the caller's settings — a full PUT, so every field is sent each time.\n Theme and locale are required; the zone preference is optional, an account that has never\n recorded one being answered with the group's zone instead.",
         "properties" : {
           "locale" : {
             "type" : "string",
@@ -7049,6 +7063,16 @@
           "theme" : {
             "type" : "string",
             "enum" : [ "LIGHT", "DARK", "SYSTEM" ]
+          },
+          "timeZone" : {
+            "type" : "string",
+            "description" : "The clock to show this person's timestamps in, as an IANA name. Optional: absent means none is\n recorded, which a notification answers with the group's zone. Send it alongside\n <code>tzDeviceFixed</code>, a PUT carrying the whole section.",
+            "maxLength" : 64,
+            "minLength" : 0
+          },
+          "tzDeviceFixed" : {
+            "type" : "boolean",
+            "description" : "True to keep <code>timeZone</code> as sent; false to follow whichever device the caller is on, in\n which case the client refreshes it. Absent means false, so an app that omits it un-pins."
           }
         },
         "required" : [ "locale", "theme" ]
@@ -7066,6 +7090,14 @@
             "type" : "string",
             "description" : "the colour-scheme preference",
             "enum" : [ "LIGHT", "DARK", "SYSTEM" ]
+          },
+          "timeZone" : {
+            "type" : "string",
+            "description" : "the clock this person reads timestamps in, as an IANA name, or null where\n                      none has been recorded - a notification then falls back to the group's zone"
+          },
+          "tzDeviceFixed" : {
+            "type" : "boolean",
+            "description" : "whether that zone was chosen (true) or follows whichever device they are on\n                      (false). For the client alone: nothing on the server branches on it"
           }
         }
       },

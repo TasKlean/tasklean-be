@@ -25,6 +25,9 @@ public class MyGroupResponse {
     private String inviteCode;
     private GroupRole myRole;
 
+    /** The group's own clock, so the board needs no second read to say what the group will see. */
+    private String timeZone;
+
     /**
      * The caller's own membership uid in this household - what the task board filters by and what
      * an assignee is set to, so a client can answer "mine" without first reading the roster.
@@ -43,6 +46,7 @@ public class MyGroupResponse {
                 .name(group.getName())
                 .description(group.getDescription())
                 .photoUid(group.getPhotoUid())
+                .timeZone(group.getTimeZone())
                 // Inviting is a GROUP_ADMIN power, so only an admin is handed the code to share.
                 .inviteCode(isAdmin ? group.getInviteCode() : null)
                 .myRole(membership.getRole())

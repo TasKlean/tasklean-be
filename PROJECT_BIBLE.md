@@ -1663,7 +1663,7 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 
 **Tested**: business rules, edge cases, security boundaries, error paths. **Not tested**: getters/builders/Lombok, Spring wiring, repository queries (integration work, not yet), and controller serialization beyond authorization - a `@WebMvcTest` slice asserts `@PreAuthorize` wiring and route precedence, not payload shaping, with no DB, the caller injected per request and method security behind a permissive chain (`MethodSecuritySliceConfig`).
 
-**1480 tests across 107 classes.** Scope per class below - open the class for its case list.
+**1490 tests across 108 classes.** Scope per class below - open the class for its case list.
 
 *auth* - `JwtServiceTest` 11 (generation, tampered/expired/wrong-secret, claims incl. the role's `USER` default) · `AuthServiceTest` 14 (register and every login rejection; a wrong password hides an unverified account, OAuth-only answers generically, a factor returns a challenge instead of tokens) · `JwtAuthenticationFilterTest` 6 (a valid token sets the principal from claims with no DB read; anything else passes through anonymously) · `VerificationServiceTest` 8 · `RefreshTokenServiceTest` 14 (hashed storage, rotation keeping the device and delegating the touch, each refusal revoking what it should) · `PasswordResetServiceTest` 7 · `GoogleOAuthServiceTest` 19 (provisioning, linking, and every refusal incl. nonce mismatch; an oversized Google profile clipped to the columns) · `AccountServiceTest` 26 (the six self-service paths, the second factor on all three that need one) · `AccountControllerSecurityTest` 4 · `AccountSecurityTest` 4.
 
@@ -1705,7 +1705,7 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 - `GroupControllerSecurityTest` 34 / `UserControllerSecurityTest` 15 - the only places a parameter object's and a field bound's validation are provable end to end, and that `status=ALL` is not a way past the roster's gate.
 - `UploadServiceTest` 50 - each refusal also asserts the bucket was **never asked**; an unstubbed bucket throws on its own and would let the test pass without the check it names.
 
-Total: **1480 tests** across 107 test classes. Controller authorization is covered by `@WebMvcTest` security slices (no DB; caller injected per-request, method security behind a permissive filter chain — see `MethodSecuritySliceConfig`).
+Total: **1490 tests** across 108 test classes. Controller authorization is covered by `@WebMvcTest` security slices (no DB; caller injected per-request, method security behind a permissive filter chain — see `MethodSecuritySliceConfig`).
 
 ### What's NOT in the codebase yet
 

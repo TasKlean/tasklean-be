@@ -1,6 +1,7 @@
 package com.tasklean.api.domain.group;
 
 import com.tasklean.api.common.BaseEntity;
+import com.tasklean.api.common.validation.FieldLimits;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -33,6 +34,11 @@ public class Group extends BaseEntity {
 
     @Column(name = "invite_code", unique = true, nullable = false, length = 50)
     private String inviteCode;
+
+    // The clock every rule about this group answers from - which local day a round belongs to, when
+    // a repeating task comes round again. An IANA name: an offset cannot say when the clocks change.
+    @Column(name = "time_zone", nullable = false, length = FieldLimits.TIME_ZONE)
+    private String timeZone;
 
     @Builder.Default
     @Column(name = "is_active", nullable = false)

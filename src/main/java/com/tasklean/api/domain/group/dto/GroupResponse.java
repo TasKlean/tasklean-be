@@ -23,6 +23,9 @@ public class GroupResponse {
     private String description;
     private String photoUid;
     private String inviteCode;
+
+    /** The group's own clock, as an IANA name — what a client needs to say what the group will see. */
+    private String timeZone;
     private GroupRole myRole;
 
     /**
@@ -66,6 +69,7 @@ public class GroupResponse {
                 .name(group.getName())
                 .description(group.getDescription())
                 .photoUid(group.getPhotoUid())
+                .timeZone(group.getTimeZone())
                 .memberCount((int) memberCount)
                 .isActive(group.getIsActive())
                 .dateCreated(group.getDateCreated())

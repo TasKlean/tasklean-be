@@ -22,9 +22,9 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class GroupNotifications {
 
-    // A group has three editable fields and only two of them are news: renaming it changes what
-    // every member calls the place, and the photo is what they see. A description moves quietly.
-    private static final Set<String> NOTIFIABLE_FIELDS = Set.of("name", "photoUid");
+    // Not every editable field is news: a rename changes what every member calls the place, the
+    // photo is what they see, and the zone moves when a reminder lands. A description moves quietly.
+    private static final Set<String> NOTIFIABLE_FIELDS = Set.of("name", "photoUid", "timeZone");
 
     private final NotificationHandoff notificationHandoff;
 

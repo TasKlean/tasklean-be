@@ -1,6 +1,7 @@
 package com.tasklean.api.domain.usersettings;
 
 import com.tasklean.api.common.BaseEntity;
+import com.tasklean.api.common.validation.FieldLimits;
 import com.tasklean.api.domain.notificationsettings.NotificationCadence;
 import com.tasklean.api.domain.notificationsettings.NotificationOverrides;
 import com.tasklean.api.domain.user.User;
@@ -55,6 +56,17 @@ public class UserSettings extends BaseEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "notifications", columnDefinition = "jsonb")
     private NotificationOverrides notifications;
+
+    // The clock this person reads everything in. Null means not recorded yet, which a notification
+    // answers with the group's zone, and an account notice - having no group - with UTC.
+    @Column(name = "time_zone", length = FieldLimits.TIME_ZONE)
+    private String timeZone;
+
+    // True pins that zone, false follows whichever device they are on. Stored for the client like
+    // theme; nothing on the server branches on it.
+    @Builder.Default
+    @Column(name = "tz_device_fixed", nullable = false)
+    private Boolean tzDeviceFixed = false;
 
     // Both ends move together, enforced by a CHECK: half a window silences an arbitrary stretch.
     @Column(name = "quiet_hours_start")

@@ -397,7 +397,7 @@ class GroupControllerSecurityTest {
         mockMvc.perform(put("/api/groups/{uid}", GROUP_UID)
                         .with(as(UserRole.USER))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Home\"}"))
+                        .content("{\"name\":\"Home\",\"timeZone\":\"Europe/Ljubljana\"}"))
                 .andExpect(status().isForbidden());
     }
 
@@ -411,7 +411,7 @@ class GroupControllerSecurityTest {
         mockMvc.perform(put("/api/groups/{uid}", GROUP_UID)
                         .with(as(UserRole.USER))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Home\"}"))
+                        .content("{\"name\":\"Home\",\"timeZone\":\"Europe/Ljubljana\"}"))
                 .andExpect(status().isOk());
     }
 }

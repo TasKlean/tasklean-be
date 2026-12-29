@@ -54,11 +54,15 @@ ON CONFLICT DO NOTHING;
 -- ============================================================================
 -- GROUPS (2 groups: "Apartment 4B" and "Family Home")
 -- ============================================================================
-INSERT INTO "group" (uid, name, description, photo_uid, invite_code)
+-- Two zones on purpose, one either side of UTC, so every timezone defect is reproducible locally
+-- rather than only reasoned about: Ljubljana is ahead of UTC and observes summer time, New York is
+-- behind it. DO UPDATE rather than DO NOTHING so a database seeded before V46 picks the zones up
+-- without being wiped.
+INSERT INTO "group" (uid, name, description, photo_uid, invite_code, time_zone)
 VALUES
-    ('3ac1fa2b-e637-4db0-b74f-7f8c61a33350', 'Apartment 4B', 'Roommates in apartment 4B', NULL, 'APT4B001'),
-    ('7d95edc0-c88b-493b-bf80-dd9414c21512', 'Family Home', 'The Williams family household', NULL, 'FAMLY002')
-ON CONFLICT DO NOTHING;
+    ('3ac1fa2b-e637-4db0-b74f-7f8c61a33350', 'Apartment 4B', 'Roommates in apartment 4B', NULL, 'APT4B001', 'Europe/Ljubljana'),
+    ('7d95edc0-c88b-493b-bf80-dd9414c21512', 'Family Home', 'The Williams family household', NULL, 'FAMLY002', 'America/New_York')
+ON CONFLICT (uid) DO UPDATE SET time_zone = EXCLUDED.time_zone;
 
 -- ============================================================================
 -- GROUP MEMBERS

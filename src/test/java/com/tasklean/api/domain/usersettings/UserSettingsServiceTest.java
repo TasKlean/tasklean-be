@@ -76,7 +76,7 @@ class UserSettingsServiceTest {
         when(userSettingsRepository.save(any(UserSettings.class))).thenAnswer(i -> i.getArgument(0));
 
         UserSettingsResponse response = userSettingsService.updateMySettings(USER_ID,
-                new UserSettingsRequest(Theme.LIGHT, AppLocale.DE));
+                new UserSettingsRequest(Theme.LIGHT, AppLocale.DE, "Europe/Ljubljana", false));
 
         ArgumentCaptor<UserSettings> captor = ArgumentCaptor.forClass(UserSettings.class);
         verify(userSettingsRepository).save(captor.capture());
@@ -88,13 +88,43 @@ class UserSettingsServiceTest {
     }
 
     @Test
+    void updateMySettings_always_storesTheZonePreference() {
+        UserSettings existing = saved(Theme.SYSTEM, AppLocale.EN);
+        when(userSettingsRepository.findByUserIdUser(USER_ID)).thenReturn(Optional.of(existing));
+        when(userSettingsRepository.save(existing)).thenReturn(existing);
+
+        UserSettingsResponse response = userSettingsService.updateMySettings(USER_ID,
+                new UserSettingsRequest(Theme.DARK, AppLocale.EN, "America/New_York", true));
+
+        assertThat(existing.getTimeZone()).isEqualTo("America/New_York");
+        assertThat(existing.getTzDeviceFixed()).isTrue();
+        assertThat(response.timeZone()).isEqualTo("America/New_York");
+        assertThat(response.tzDeviceFixed()).isTrue();
+    }
+
+    @Test
+    void updateMySettings_noPinSent_followsTheDevice() {
+        // A PUT carries the whole section, so an absent flag is false rather than "leave it" - the
+        // same reading the column was added with.
+        UserSettings existing = saved(Theme.SYSTEM, AppLocale.EN);
+        existing.setTzDeviceFixed(true);
+        when(userSettingsRepository.findByUserIdUser(USER_ID)).thenReturn(Optional.of(existing));
+        when(userSettingsRepository.save(existing)).thenReturn(existing);
+
+        userSettingsService.updateMySettings(USER_ID,
+                new UserSettingsRequest(Theme.DARK, AppLocale.EN, "Europe/Ljubljana", null));
+
+        assertThat(existing.getTzDeviceFixed()).isFalse();
+    }
+
+    @Test
     void updateMySettings_existingRow_updatesInPlace() {
         UserSettings existing = saved(Theme.SYSTEM, AppLocale.EN);
         when(userSettingsRepository.findByUserIdUser(USER_ID)).thenReturn(Optional.of(existing));
         when(userSettingsRepository.save(existing)).thenReturn(existing);
 
         UserSettingsResponse response = userSettingsService.updateMySettings(USER_ID,
-                new UserSettingsRequest(Theme.DARK, AppLocale.SL));
+                new UserSettingsRequest(Theme.DARK, AppLocale.SL, "Europe/Ljubljana", false));
 
         assertThat(existing.getTheme()).isEqualTo(Theme.DARK);
         assertThat(existing.getLocale()).isEqualTo(AppLocale.SL);
@@ -118,7 +148,7 @@ class UserSettingsServiceTest {
                 .thenAnswer(i -> i.getArgument(0));
 
         UserSettingsResponse response = userSettingsService.updateMySettings(USER_ID,
-                new UserSettingsRequest(Theme.DARK, AppLocale.DE));
+                new UserSettingsRequest(Theme.DARK, AppLocale.DE, "Europe/Ljubljana", false));
 
         // The caller gets a success, not a constraint error, and the values land on the kept row.
         assertThat(response.theme()).isEqualTo(Theme.DARK);
@@ -135,7 +165,7 @@ class UserSettingsServiceTest {
         when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> userSettingsService.updateMySettings(USER_ID,
-                new UserSettingsRequest(Theme.DARK, AppLocale.SL)))
+                new UserSettingsRequest(Theme.DARK, AppLocale.SL, "Europe/Ljubljana", false)))
                 .isInstanceOf(ResourceNotFoundException.class);
 
         verify(userSettingsRepository, never()).save(any());

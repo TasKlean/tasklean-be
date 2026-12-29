@@ -88,7 +88,7 @@ class AuditTrackedFieldsTest {
     @Test
     void groupRequest_everyField_isClassified() {
         assertEveryFieldClassified(GroupRequest.class,
-                Set.of(),
+                Set.of("timeZone"),
                 Set.of("name", "description", "photoUid"),
                 Set.of());
     }

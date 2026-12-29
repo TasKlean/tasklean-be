@@ -138,6 +138,15 @@ class GroupNotificationsTest {
     }
 
     @Test
+    void groupUpdated_aCorrectedTimeZone_isNews() {
+        // It moves when a reminder reaches anyone living in a different zone, so it is not the
+        // quiet kind of edit even though nothing on the group's own screen changes.
+        groupNotifications.groupUpdated(group(), member(1L), List.of("timeZone"));
+
+        assertThat(captured().changedFields()).containsExactly("timeZone");
+    }
+
+    @Test
     void groupUpdated_onlyTheDescription_raisesNothing() {
         groupNotifications.groupUpdated(group(), member(1L), List.of("description"));
 

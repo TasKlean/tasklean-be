@@ -1,6 +1,7 @@
 package com.tasklean.api.domain.group.dto;
 
 import com.tasklean.api.common.validation.FieldLimits;
+import com.tasklean.api.common.validation.ValidTimeZone;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.*;
@@ -21,4 +22,14 @@ public class GroupRequest {
     /** The uid of an upload of yours, already PUT to the bucket; null clears the picture. */
     @Size(max = FieldLimits.UID)
     private String photoUid;
+
+    /**
+     * The group's own clock, as an IANA name. Required on both create and update, a PUT carrying
+     * the whole group - so send the group's current zone when editing anything else, or an admin
+     * working from another country moves the whole group's clock.
+     */
+    @NotBlank
+    @Size(min = 1, max = FieldLimits.TIME_ZONE)
+    @ValidTimeZone
+    private String timeZone;
 }

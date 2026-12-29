@@ -57,7 +57,7 @@ public class UserSettingsService {
      * updates the row the winner created, so the caller never sees a constraint error.
      *
      * @param userId  the authenticated caller's internal id
-     * @param request the new theme and locale
+     * @param request the new theme, locale and zone preference
      * @return the saved settings
      * @throws ResourceNotFoundException if the user no longer exists
      */
@@ -65,6 +65,9 @@ public class UserSettingsService {
         return write(userId, settings -> {
             settings.setTheme(request.getTheme());
             settings.setLocale(request.getLocale());
+            settings.setTimeZone(request.getTimeZone());
+            // Absent reads as "follows the device", which is the default this column was added with.
+            settings.setTzDeviceFixed(Boolean.TRUE.equals(request.getTzDeviceFixed()));
             return UserSettingsResponse.from(settings);
         });
     }

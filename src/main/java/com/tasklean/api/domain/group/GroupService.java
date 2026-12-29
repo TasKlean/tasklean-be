@@ -126,6 +126,7 @@ public class GroupService {
                 .uid(UUID.randomUUID().toString())
                 .name(request.getName())
                 .description(request.getDescription())
+                .timeZone(request.getTimeZone())
                 .inviteCode(generateInviteCode())
                 .isActive(true)
                 .build();
@@ -235,7 +236,11 @@ public class GroupService {
         AuditChanges changes = AuditChanges.create()
                 .set("name", group::getName, group::setName, request.getName())
                 .set("description", group::getDescription, group::setDescription, request.getDescription())
-                .set("photoUid", group::getPhotoUid, group::setPhotoUid, photoUid);
+                .set("photoUid", group::getPhotoUid, group::setPhotoUid, photoUid)
+                // Values shown, unlike the name and description beside it: a zone is a
+                // presentational token meaningless out of context, not text a person wrote.
+                .setVisible("timeZone", group::getTimeZone, group::setTimeZone,
+                        request.getTimeZone());
         Group saved = groupRepository.save(group);
         auditLogService.recordEvent(AuditEntityType.GROUP, saved.getIdGroup(), AuditAction.UPDATE,
                 auditMessage(saved.getName(), "updated"), saved, changes);
