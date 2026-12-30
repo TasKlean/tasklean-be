@@ -19,7 +19,7 @@
       "minLength": 1
     },
     "localDateTime": {
-      "description": "A naive UTC instant, as every timestamp this API publishes. NOT RFC 3339 - there is no offset - so it does not satisfy format: date-time and a consumer whose date type demands an offset needs its own type for this field.",
+      "description": "A naive timestamp with no offset. NOT RFC 3339 - so it does not satisfy format: date-time and a consumer whose date type demands an offset needs its own type for this field. It is read on the recipient's timeZone; where that is absent it is UTC.",
       "type": "string",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?$"
     },
@@ -54,7 +54,7 @@
         },
         "dueDate": {
           "$ref": "#/$defs/localDateTime",
-          "description": "The round's due instant."
+          "description": "The round's due moment, read on the recipient's timeZone. A task with no time of day chosen is stored with a 23:59 placeholder, which this still carries - until that becomes a real absence, a due time of 23:59 may be one nobody picked."
         },
         "recurrenceType": {
           "type": "string",
@@ -121,6 +121,10 @@
         },
         "locale": {
           "$ref": "#/$defs/appLocale"
+        },
+        "timeZone": {
+          "type": "string",
+          "description": "The IANA zone the recipient reads times in, e.g. Europe/Ljubljana. Print it; never look it up - every moment in the message is already read on it. Always present on a group notification (the account's own zone, or the group's where they have recorded none). May be absent on an account notice, which has no group to fall back on and carries no moment to read anyway; absent means the timestamps are UTC."
         }
       }
     },
@@ -272,6 +276,10 @@
         },
         "locale": {
           "$ref": "#/$defs/appLocale"
+        },
+        "timeZone": {
+          "type": "string",
+          "description": "The IANA zone the recipient reads times in, e.g. Europe/Ljubljana. Print it; never look it up - every moment in the message is already read on it. Always present on a group notification (the account's own zone, or the group's where they have recorded none). May be absent on an account notice, which has no group to fall back on and carries no moment to read anyway; absent means the timestamps are UTC."
         }
       }
     },

@@ -67,6 +67,8 @@ public final class ErrorCodes {
 
     /** Quiet hours were sent with only one end of the window. */
     public static final String NOTIFICATION_QUIET_HOURS_INCOMPLETE = "NOTIFICATION_QUIET_HOURS_INCOMPLETE";
+    /** Quiet hours were sent starting where they end, which describes no window at all. */
+    public static final String NOTIFICATION_QUIET_HOURS_EMPTY = "NOTIFICATION_QUIET_HOURS_EMPTY";
 
     /** An account notice was named as something to configure; those are never offered as settings. */
     public static final String NOTIFICATION_EVENT_NOT_CONFIGURABLE = "NOTIFICATION_EVENT_NOT_CONFIGURABLE";

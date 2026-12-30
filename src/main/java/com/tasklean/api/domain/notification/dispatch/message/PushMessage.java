@@ -37,7 +37,8 @@ public record PushMessage(String id, NotificationEvent event, PushRecipient reci
                                  String settingsUrl) {
         NotificationRecipient person = message.recipient();
         return new PushMessage(message.id(), message.event(),
-                new PushRecipient(person.userUid(), person.memberUid(), person.locale()),
+                new PushRecipient(person.userUid(), person.memberUid(), person.locale(),
+                        person.timeZone()),
                 subscription, message.context(), settingsUrl);
     }
 

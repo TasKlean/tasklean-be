@@ -211,6 +211,21 @@ class NotificationSettingsServiceTest {
     }
 
     @Test
+    void replaceMySettings_quietHoursStartingWhereTheyEnd_throwsBeforeAnyWrite() {
+        NotificationSettingsRequest request = request();
+        request.setQuietHoursStart(LocalTime.of(22, 0));
+        request.setQuietHoursEnd(LocalTime.of(22, 0));
+
+        // No stretch of time at all, and its two readings - silence nothing, or silence the whole
+        // day - are too far apart to pick on somebody's behalf.
+        assertThatThrownBy(() -> service.replaceMySettings(USER_ID, request))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("start and end at the same time");
+
+        verify(userSettingsService, never()).write(any(), any());
+    }
+
+    @Test
     void replaceMySettings_accountNoticeNamedAsAnEvent_throws() {
         NotificationSettingsRequest request = request();
         request.setEvents(List.of(new EventOverride(NotificationEvent.PASSWORD_CHANGED, true, null)));

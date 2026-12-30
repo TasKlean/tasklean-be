@@ -6,6 +6,7 @@ import com.tasklean.api.domain.notification.catalog.NotificationChannel;
 import com.tasklean.api.domain.notification.catalog.NotificationContext;
 import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 import com.tasklean.api.domain.group.Group;
+import com.tasklean.api.domain.group.GroupClock;
 import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
@@ -21,9 +22,9 @@ import com.tasklean.api.domain.notification.dispatch.message.NotificationRecipie
 import com.tasklean.api.domain.notification.dispatch.message.PushMessage;
 import com.tasklean.api.domain.notification.dispatch.message.RaisedNotification;
 import com.tasklean.api.domain.notification.dispatch.message.WebPushSubscription;
+import com.tasklean.api.domain.notificationsettings.QuietHours;
 import com.tasklean.api.domain.user.User;
 import com.tasklean.api.domain.user.UserRepository;
-import com.tasklean.api.domain.usersettings.AppLocale;
 import com.tasklean.api.domain.usersettings.UserSettings;
 import com.tasklean.api.domain.usersettings.UserSettingsRepository;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +33,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -63,6 +65,9 @@ public class NotificationDispatcher {
     private final ChannelHandoff channelHandoff;
     private final PushSubscriptionRepository pushSubscriptionRepository;
     private final NotificationSettingsLink settingsLink;
+    private final QuietHours quietHours;
+    private final ReaderClock readerClock;
+    private final GroupClock groupClock;
     private final Clock clock;
 
     /**
@@ -126,7 +131,19 @@ public class NotificationDispatcher {
         for (GroupMember recipient : recipients) {
             Long userId = recipient.getUser().getIdUser();
             UserSettings settings = accountSettings.get(userId);
-            ChannelMessage resolved = ChannelMessage.of(message, resolve(recipient, settings));
+            // Resolved once and used three times over: to know whether they are asleep, to say
+            // what clock the message is in, and to read its moments on that clock.
+            ZoneId zone = zoneFor(settings, group.get());
+            // One window per account covering both channels, so it is asked once per recipient
+            // rather than inside the channel loop. The in-app record is already written above:
+            // quiet hours keep a notification quiet, they never lose it.
+            if (quietHours.areOpen(settings, zone)) {
+                log.debug("Notification kept quiet: event={} member={}",
+                        event.name(), recipient.getUid());
+                continue;
+            }
+            ChannelMessage resolved = ChannelMessage.of(message,
+                    resolve(recipient, settings, zone), readerClock.contextFor(context, zone));
             for (NotificationChannel channel : NotificationChannel.values()) {
                 boolean enabled = settingsResolver.isEnabled(event, channel,
                         settings == null ? null : settings.getNotifications(),
@@ -173,10 +190,21 @@ public class NotificationDispatcher {
         // Written for an account notice too: somebody who deleted the email still finds it here.
         notificationRecorder.recordAccountNotice(subject.get(), event, message.context());
 
+        // One read for both halves of how a notice is written: the subject's language, and the
+        // clock it states times in. No group here to fall back on, so somebody who has never
+        // recorded a zone simply has none, and the notice keeps UTC - which is what an absent
+        // timeZone on the wire means.
+        UserSettings settings = userSettingsRepository
+                .findByUserIdUser(subject.get().getIdUser()).orElse(null);
+        ZoneId zone = settings == null || settings.getTimeZone() == null
+                ? null : ZoneId.of(settings.getTimeZone());
         NotificationRecipient resolved = new NotificationRecipient(
-                subject.get().getUid(), null, subject.get().getEmail(), localeOf(subject.get()));
-        // No settings are consulted: an account notice is not configurable, by N20.
-        channelHandoff.handOff(AccountEmailMessage.of(message, resolved));
+                subject.get().getUid(), null, subject.get().getEmail(),
+                settings == null ? UserSettings.DEFAULT_LOCALE : settings.getLocale(),
+                zone == null ? null : zone.getId());
+        // No settings are consulted for whether to send: a notice is not configurable, by N20.
+        channelHandoff.handOff(AccountEmailMessage.of(message, resolved,
+                readerClock.contextFor(message.context(), zone)));
     }
 
     // A producer that left out a field its event declares would reach nobody, or reach the wrong
@@ -193,16 +221,18 @@ public class NotificationDispatcher {
         return false;
     }
 
-    private NotificationRecipient resolve(GroupMember recipient, UserSettings settings) {
-        User user = recipient.getUser();
-        return new NotificationRecipient(user.getUid(), recipient.getUid(), user.getEmail(),
-                settings == null ? UserSettings.DEFAULT_LOCALE : settings.getLocale());
+    // The account's own zone is what a person reads times in; without one, the group they are
+    // hearing about is the best guess available - a group event always has one, so never UTC.
+    private ZoneId zoneFor(UserSettings settings, Group group) {
+        return settings == null || settings.getTimeZone() == null
+                ? groupClock.zoneOf(group)
+                : ZoneId.of(settings.getTimeZone());
     }
 
-    private AppLocale localeOf(User user) {
-        return userSettingsRepository.findByUserIdUser(user.getIdUser())
-                .map(UserSettings::getLocale)
-                .orElse(UserSettings.DEFAULT_LOCALE);
+    private NotificationRecipient resolve(GroupMember recipient, UserSettings settings, ZoneId zone) {
+        User user = recipient.getUser();
+        return new NotificationRecipient(user.getUid(), recipient.getUid(), user.getEmail(),
+                settings == null ? UserSettings.DEFAULT_LOCALE : settings.getLocale(), zone.getId());
     }
 
     /**

@@ -4,8 +4,10 @@ import com.tasklean.api.domain.notification.catalog.NotificationChannel;
 import com.tasklean.api.domain.notification.catalog.NotificationContext;
 import com.tasklean.api.domain.notification.catalog.NotificationEvent;
 import com.tasklean.api.domain.group.Group;
+import com.tasklean.api.domain.group.GroupClock;
 import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.groupmember.GroupMember;
+import com.tasklean.api.domain.notificationsettings.QuietHours;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
 import com.tasklean.api.domain.notificationsettings.GroupMemberSettings;
 import com.tasklean.api.domain.notificationsettings.ChannelOverride;
@@ -39,7 +41,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.time.LocalDateTime;
+import java.util.Set;
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -50,6 +55,9 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -92,11 +100,21 @@ class NotificationDispatcherTest {
     private NotificationSettingsLink settingsLink =
             new NotificationSettingsLink("https://app.tasklean.com");
 
+    // Real, both: each is a pure function over a zone and the clock, so a stub would prove nothing
+    // about whether the right person is kept quiet.
+    @Spy
+    private QuietHours quietHours = new QuietHours(Clock.systemUTC());
+    @Spy
+    private GroupClock groupClock = new GroupClock(Clock.systemUTC());
+    @Spy
+    private ReaderClock readerClock = new ReaderClock();
+
     @InjectMocks
     private NotificationDispatcher notificationDispatcher;
 
     private static Group group() {
-        return Group.builder().idGroup(GROUP_ID).uid("grp-1").name("Apartment 4B").build();
+        return Group.builder().idGroup(GROUP_ID).uid("grp-1").name("Apartment 4B")
+                .timeZone("UTC").build();
     }
 
     private static GroupMember member(Long id) {
@@ -105,6 +123,57 @@ class NotificationDispatcherTest {
                 .user(User.builder().idUser(id).uid("usr-" + id).name("Member")
                         .email("member" + id + "@tasklean.app").build())
                 .build();
+    }
+
+    @Test
+    void dispatch_quietHoursOpen_handsNothingOffButStillRecords() {
+        GroupMember target = member(2L);
+        rosterIs(member(1L), target);
+        subscribedDevice(target, "sub-1");
+        doReturn(true).when(quietHours).areOpen(any(), any());
+
+        notificationDispatcher.dispatch(NotificationMessage.of(
+                NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
+
+        // Quiet hours keep a notification quiet, they never lose it: the in-app record is written
+        // before any channel is consulted, so it is waiting whenever the recipient looks.
+        verify(notificationRecorder).recordGroupEvent(anyList(), any(), any());
+        verify(channelHandoff, never()).handOff(any(PushMessage.class));
+        verify(channelHandoff, never()).handOff(any(NotificationChannel.class), any());
+    }
+
+    @Test
+    void dispatch_recipientWithTheirOwnZone_isJudgedOnIt() {
+        GroupMember target = member(2L);
+        rosterIs(member(1L), target);
+        accountZoneIs(target, "America/New_York");
+
+        notificationDispatcher.dispatch(NotificationMessage.of(
+                NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
+
+        // "Quiet from 22:00" is 22:00 where the person is, not where the group is.
+        verify(quietHours).areOpen(any(), eq(ZoneId.of("America/New_York")));
+    }
+
+    @Test
+    void dispatch_recipientWithNoZoneRecorded_isJudgedOnTheGroups() {
+        GroupMember target = member(2L);
+        rosterIs(member(1L), target);
+
+        notificationDispatcher.dispatch(NotificationMessage.of(
+                NotificationEvent.TASK_ASSIGNED, assignedTo("gm-2", "gm-1")));
+
+        // Most accounts have no settings row at all, so the group they are hearing about is the
+        // best guess available - and a group event always has one, so this is never UTC by default.
+        verify(quietHours, atLeastOnce()).areOpen(isNull(), eq(ZoneId.of("UTC")));
+    }
+
+    /** Gives one member an account settings row carrying a zone of their own. */
+    private void accountZoneIs(GroupMember owner, String zone) {
+        UserSettings settings = new UserSettings();
+        settings.setUser(owner.getUser());
+        settings.setTimeZone(zone);
+        when(userSettingsRepository.findByUserIdUserIn(anyList())).thenReturn(List.of(settings));
     }
 
     private void rosterIs(GroupMember... members) {
@@ -169,7 +238,7 @@ class NotificationDispatcherTest {
     void dispatch_aDepartedSubjectFromAnotherGroup_isNotTold() {
         GroupMember outsider = GroupMember.builder().idGroupMember(99L).uid("gm-99")
                 .isActive(false)
-                .group(Group.builder().idGroup(77L).uid("grp-other").name("Flat 9").build())
+                .group(Group.builder().idGroup(77L).uid("grp-other").name("Flat 9").timeZone("UTC").build())
                 .user(User.builder().idUser(99L).uid("usr-99").name("Outsider")
                         .email("outsider@tasklean.app").build())
                 .build();
@@ -185,6 +254,16 @@ class NotificationDispatcherTest {
         ArgumentCaptor<List<GroupMember>> told = ArgumentCaptor.captor();
         verify(notificationRecorder).recordGroupEvent(told.capture(), any(), any());
         assertThat(told.getValue()).extracting(m -> m.getUser().getUid()).doesNotContain("usr-99");
+    }
+
+    // A written-off round, the one event the catalog lets declare a due date.
+    private static NotificationContext missedRound(String stakeUid) {
+        return NotificationContext.builder()
+                .groupUid("grp-1").groupName("Apartment 4B")
+                .taskUid("tsk-1").taskName("Clean")
+                .stakeMemberUids(Set.of(stakeUid))
+                .dueDate(LocalDateTime.parse("2026-12-30T19:00:00"))
+                .build();
     }
 
     private static NotificationContext assignedTo(String targetUid, String actorUid) {
@@ -358,7 +437,7 @@ class NotificationDispatcherTest {
     void dispatch_deletedGroup_stillReachesWhoWasInIt() {
         when(groupRepository.findByUid("grp-1"))
                 .thenReturn(Optional.of(Group.builder().idGroup(GROUP_ID).uid("grp-1")
-                        .name("Apartment 4B").isActive(false).build()));
+                        .name("Apartment 4B").timeZone("UTC").isActive(false).build()));
         when(groupMemberRepository.findByGroupIdGroupAndIsActiveTrue(GROUP_ID))
                 .thenReturn(List.of(member(1L), member(2L)));
         when(userSettingsRepository.findByUserIdUserIn(anyList())).thenReturn(List.of());
@@ -424,8 +503,8 @@ class NotificationDispatcherTest {
         ArgumentCaptor<ChannelMessage> handed = ArgumentCaptor.captor();
         verify(channelHandoff).handOff(eq(NotificationChannel.EMAIL), handed.capture());
         assertThat(handed.getValue().recipient())
-                .isEqualTo(new NotificationRecipient(
-                        "usr-2", "gm-2", "member2@tasklean.app", AppLocale.SL));
+                .isEqualTo(new NotificationRecipient("usr-2", "gm-2",
+                        "member2@tasklean.app", AppLocale.SL, "UTC"));
     }
 
     @Test
@@ -440,7 +519,7 @@ class NotificationDispatcherTest {
         ArgumentCaptor<PushMessage> handed = ArgumentCaptor.captor();
         verify(channelHandoff).handOff(handed.capture());
         assertThat(handed.getValue().recipient())
-                .isEqualTo(new PushRecipient("usr-2", "gm-2", UserSettings.DEFAULT_LOCALE));
+                .isEqualTo(new PushRecipient("usr-2", "gm-2", UserSettings.DEFAULT_LOCALE, "UTC"));
     }
 
     @Test
@@ -455,6 +534,30 @@ class NotificationDispatcherTest {
         ArgumentCaptor<PushMessage> handed = ArgumentCaptor.captor();
         verify(channelHandoff).handOff(handed.capture());
         assertThat(handed.getValue().recipient().locale()).isEqualTo(UserSettings.DEFAULT_LOCALE);
+    }
+
+    @Test
+    void dispatch_aDatedEvent_sendsTheReadersClockAndRecordsUtc() {
+        GroupMember target = member(2L);
+        rosterIs(member(1L), target);
+        subscribedDevice(target, "sub-1");
+        accountZoneIs(target, "America/New_York");
+
+        notificationDispatcher.dispatch(NotificationMessage.of(
+                NotificationEvent.ROUND_MISSED, missedRound("gm-2")));
+
+        // The contrast is the point. A sender has no database and one line to print a time in, so
+        // it is handed the reading; a browser converts for itself and would convert twice.
+        ArgumentCaptor<PushMessage> handed = ArgumentCaptor.captor();
+        verify(channelHandoff).handOff(handed.capture());
+        assertThat(handed.getValue().context().dueDate())
+                .isEqualTo(LocalDateTime.parse("2026-12-30T14:00:00"));
+        assertThat(handed.getValue().recipient().timeZone()).isEqualTo("America/New_York");
+
+        ArgumentCaptor<NotificationContext> recorded = ArgumentCaptor.captor();
+        verify(notificationRecorder).recordGroupEvent(anyList(), any(), recorded.capture());
+        assertThat(recorded.getValue().dueDate())
+                .isEqualTo(LocalDateTime.parse("2026-12-30T19:00:00"));
     }
 
     // --- account notices: one recipient, no settings, email only ---
@@ -475,8 +578,31 @@ class NotificationDispatcherTest {
         ArgumentCaptor<AccountEmailMessage> handed = ArgumentCaptor.captor();
         verify(channelHandoff).handOff(handed.capture());
         assertThat(handed.getValue().recipient())
-                .isEqualTo(new NotificationRecipient(
-                        "usr-7", null, "sub@tasklean.app", UserSettings.DEFAULT_LOCALE));
+                .isEqualTo(new NotificationRecipient("usr-7", null,
+                        "sub@tasklean.app", UserSettings.DEFAULT_LOCALE, null));
+    }
+
+    @Test
+    void dispatch_accountNoticeWithAZoneRecorded_carriesIt() {
+        User subject = User.builder().idUser(7L).uid("usr-7").email("sub@tasklean.app").build();
+        when(userRepository.findByUid("usr-7")).thenReturn(Optional.of(subject));
+        UserSettings settings = new UserSettings();
+        settings.setLocale(AppLocale.SL);
+        settings.setTimeZone("Europe/Ljubljana");
+        when(userSettingsRepository.findByUserIdUser(7L)).thenReturn(Optional.of(settings));
+
+        notificationDispatcher.dispatch(AccountNotificationMessage.of(
+                NotificationEvent.PASSWORD_CHANGED, "usr-7",
+                NotificationContext.builder().build(), null));
+
+        // One read for both: no group here to fall back on, so the zone is the subject's own or
+        // none at all - and the language comes off the same row rather than a second query.
+        ArgumentCaptor<AccountEmailMessage> handed = ArgumentCaptor.captor();
+        verify(channelHandoff).handOff(handed.capture());
+        assertThat(handed.getValue().recipient())
+                .isEqualTo(new NotificationRecipient("usr-7", null, "sub@tasklean.app",
+                        AppLocale.SL, "Europe/Ljubljana"));
+        verify(userSettingsRepository).findByUserIdUser(7L);
     }
 
     @Test

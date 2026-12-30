@@ -35,6 +35,7 @@ class NotificationWireTest {
     private static final String OTHER_KEY = Base64.getEncoder()
             .encodeToString("another-key-exactly-32-bytes-ok!".getBytes());
 
+    private static final String ZONE = "Europe/Ljubljana";
     private static final String SETTINGS_URL = "https://app.tasklean.com/settings/notifications";
 
     private final NotificationWire wire = new NotificationWire(new SecretCipher(KEY, "TEST_KEY"));
@@ -135,7 +136,7 @@ class NotificationWireTest {
     @Test
     void seal_aResolvedChannelMessage_hidesTheAddressItResolvedTo() {
         SealedMessage sealed = wire.seal(ChannelMessage.of(groupEvent(),
-                new NotificationRecipient("usr-1", "gm-1", "person@example.com", AppLocale.SL)));
+                new NotificationRecipient("usr-1", "gm-1", "person@example.com", AppLocale.SL, ZONE), groupEvent().context()));
 
         assertThat(sealed.event()).isEqualTo(NotificationEvent.TASK_ASSIGNED);
         assertThat(sealed.data()).doesNotContain("person@example.com", "gm-1");
@@ -145,7 +146,7 @@ class NotificationWireTest {
     void seal_aResolvedAccountEmail_hidesTheAddressAndTheCredentialTogether() {
         SealedMessage sealed = wire.seal(new AccountEmailMessage("ntf-1",
                 NotificationEvent.PASSWORD_RESET_LINK,
-                new NotificationRecipient("usr-1", null, "person@example.com", AppLocale.EN),
+                new NotificationRecipient("usr-1", null, "person@example.com", AppLocale.EN, ZONE),
                 NotificationContext.builder().build(), "the-raw-reset-token"));
 
         // The pairing is the exposure: an address next to the credential meant for it.
@@ -156,7 +157,7 @@ class NotificationWireTest {
     void seal_aResolvedPush_hidesTheAddressItWouldBeSentTo() {
         SealedMessage sealed = wire.seal(PushMessage.of(ChannelMessage.of(groupEvent(),
                         new NotificationRecipient("usr-1", "gm-1", "person@example.com",
-                                AppLocale.SL)),
+                                AppLocale.SL, ZONE), groupEvent().context()),
                 new WebPushSubscription("sub-1", "https://push.example.com/abc123",
                         "the-p256dh-key", "the-auth-secret"), SETTINGS_URL));
 
@@ -171,18 +172,18 @@ class NotificationWireTest {
         // there is no field for one. Asserted on the resolved shape, not the ciphertext.
         PushMessage message = PushMessage.of(ChannelMessage.of(groupEvent(),
                         new NotificationRecipient("usr-1", "gm-1", "person@example.com",
-                                AppLocale.SL)),
+                                AppLocale.SL, ZONE), groupEvent().context()),
                 new WebPushSubscription("sub-1", "https://push.example.com/abc", "p256dh", "auth"),
                 SETTINGS_URL);
 
         assertThat(message.recipient())
-                .isEqualTo(new PushRecipient("usr-1", "gm-1", AppLocale.SL));
+                .isEqualTo(new PushRecipient("usr-1", "gm-1", AppLocale.SL, ZONE));
     }
 
     @Test
     void sendId_oneNotificationToSeveralDevices_namesEachSendApart() {
         ChannelMessage resolved = ChannelMessage.of(groupEvent(),
-                new NotificationRecipient("usr-1", "gm-1", "person@example.com", AppLocale.EN));
+                new NotificationRecipient("usr-1", "gm-1", "person@example.com", AppLocale.EN, ZONE), groupEvent().context());
 
         String phone = PushMessage.of(resolved,
                 new WebPushSubscription("sub-1", "https://push/1", "k", "a"), SETTINGS_URL).sendId();

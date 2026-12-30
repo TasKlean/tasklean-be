@@ -154,11 +154,12 @@ class NotificationMessageContractTest {
     }
 
     private static NotificationRecipient populatedRecipient() {
-        return new NotificationRecipient("usr-1", "gm-1", "member@tasklean.app", AppLocale.SL);
+        return new NotificationRecipient("usr-1", "gm-1", "member@tasklean.app", AppLocale.SL,
+                "Europe/Ljubljana");
     }
 
     private static PushRecipient populatedPushRecipient() {
-        return new PushRecipient("usr-1", "gm-1", AppLocale.SL);
+        return new PushRecipient("usr-1", "gm-1", AppLocale.SL, "Europe/Ljubljana");
     }
 
     private static WebPushSubscription populatedSubscription() {

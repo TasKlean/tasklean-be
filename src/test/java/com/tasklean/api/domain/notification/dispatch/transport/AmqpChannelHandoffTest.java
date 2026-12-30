@@ -104,7 +104,7 @@ class AmqpChannelHandoffTest {
         handoff.handOff(AccountEmailMessage.of(
                 AccountNotificationMessage.of(NotificationEvent.VERIFICATION_CODE_SENT, "usr-1",
                         NotificationContext.builder().build(), "123456"),
-                recipient()));
+                recipient(), NotificationContext.builder().build()));
 
         // Its own queue, because this is the only message that may carry a credential.
         verify(rabbitTemplate).convertAndSend(eq(NotificationQueues.EXCHANGE),
@@ -138,10 +138,12 @@ class AmqpChannelHandoffTest {
         return ChannelMessage.of(
                 NotificationMessage.of(NotificationEvent.TASK_ASSIGNED,
                         NotificationContext.builder().groupUid("grp-1").taskUid("tsk-1").build()),
-                recipient());
+                recipient(),
+                NotificationContext.builder().groupUid("grp-1").taskUid("tsk-1").build());
     }
 
     private NotificationRecipient recipient() {
-        return new NotificationRecipient("usr-1", "mem-1", "someone@example.com", AppLocale.EN);
+        return new NotificationRecipient("usr-1", "mem-1", "someone@example.com", AppLocale.EN,
+                "Europe/Ljubljana");
     }
 }

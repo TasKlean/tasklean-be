@@ -21,5 +21,5 @@ import com.tasklean.api.domain.usersettings.AppLocale;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record NotificationRecipient(String userUid, String memberUid, String email,
-                                    AppLocale locale) {
+                                    AppLocale locale, String timeZone) {
 }

@@ -27,8 +27,8 @@ public record ChannelMessage(String id, NotificationEvent event, NotificationRec
      * @param recipient who it is for
      * @return the message to hand to that recipient's channel
      */
-    public static ChannelMessage of(RaisedNotification message, NotificationRecipient recipient) {
-        return new ChannelMessage(
-                message.id(), message.event(), recipient, message.context());
+    public static ChannelMessage of(RaisedNotification message, NotificationRecipient recipient,
+                                    NotificationContext context) {
+        return new ChannelMessage(message.id(), message.event(), recipient, context);
     }
 }

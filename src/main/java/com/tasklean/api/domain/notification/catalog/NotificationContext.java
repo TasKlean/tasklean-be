@@ -43,7 +43,9 @@ import java.util.Set;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@Builder
+// toBuilder, so a reader's copy is made by changing the one field that differs rather than by
+// naming every other - which would quietly drop any field added here later.
+@Builder(toBuilder = true)
 public record NotificationContext(
         String groupUid,
         String groupName,

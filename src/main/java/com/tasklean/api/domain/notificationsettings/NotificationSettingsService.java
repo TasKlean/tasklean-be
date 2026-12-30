@@ -2,6 +2,7 @@ package com.tasklean.api.domain.notificationsettings;
 
 import com.tasklean.api.common.ErrorCodes;
 import com.tasklean.api.common.exception.InvalidRequestException;
+import com.tasklean.api.common.exception.ResourceNotFoundException;
 import com.tasklean.api.domain.notification.catalog.NotificationChannel;
 import com.tasklean.api.domain.notification.catalog.NotificationEntityType;
 import com.tasklean.api.domain.notification.catalog.NotificationEvent;
@@ -60,8 +61,8 @@ public class NotificationSettingsService {
      * @param userId  the authenticated caller's internal id
      * @param request the complete configuration
      * @return the configuration as it now resolves
-     * @throws InvalidRequestException   if quiet hours are half-set, or a named event or subject is
-     *                                   not configurable
+     * @throws InvalidRequestException   if quiet hours are half-set or start where they end, or a
+     *                                   named event or subject is not configurable
      * @throws ResourceNotFoundException if the user no longer exists
      */
     public NotificationSettingsResponse replaceMySettings(Long userId,
@@ -81,6 +82,14 @@ public class NotificationSettingsService {
         if ((request.getQuietHoursStart() == null) != (request.getQuietHoursEnd() == null)) {
             throw new InvalidRequestException("Quiet hours need both a start and an end",
                     ErrorCodes.NOTIFICATION_QUIET_HOURS_INCOMPLETE);
+        }
+        // A start equal to its end describes no stretch of time at all, and the two readings of it
+        // - silence nothing, or silence the whole day - are too far apart to pick on somebody's
+        // behalf. Its own code: one code must never carry two messages.
+        if (request.getQuietHoursStart() != null
+                && request.getQuietHoursStart().equals(request.getQuietHoursEnd())) {
+            throw new InvalidRequestException("Quiet hours cannot start and end at the same time",
+                    ErrorCodes.NOTIFICATION_QUIET_HOURS_EMPTY);
         }
         if (request.getEvents() != null) {
             for (EventOverride override : request.getEvents()) {

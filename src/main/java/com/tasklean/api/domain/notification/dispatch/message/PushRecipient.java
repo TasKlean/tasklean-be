@@ -16,5 +16,6 @@ import com.tasklean.api.domain.usersettings.AppLocale;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record PushRecipient(String userUid, String memberUid, AppLocale locale) {
+public record PushRecipient(String userUid, String memberUid, AppLocale locale,
+                            String timeZone) {
 }

@@ -31,8 +31,9 @@ public record AccountEmailMessage(String id, NotificationEvent event,
      * @return the message to hand to the account-email sender
      */
     public static AccountEmailMessage of(AccountNotificationMessage message,
-                                         NotificationRecipient recipient) {
-        return new AccountEmailMessage(message.id(), message.event(), recipient,
-                message.context(), message.secret());
+                                         NotificationRecipient recipient,
+                                         NotificationContext context) {
+        return new AccountEmailMessage(message.id(), message.event(), recipient, context,
+                message.secret());
     }
 }
