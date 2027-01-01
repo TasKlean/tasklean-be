@@ -2,6 +2,7 @@ package com.tasklean.api.domain.task;
 
 import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.domain.group.Group;
+import com.tasklean.api.domain.group.GroupClock;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
 import com.tasklean.api.domain.task.dto.TaskBoardFilterRequest;
@@ -19,6 +20,7 @@ import org.springframework.data.jpa.domain.Specification;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -46,10 +48,13 @@ class TaskBoardFilterTest {
     @Mock
     private GroupMemberRepository groupMemberRepository;
 
-    // Fixed rather than the usual systemUTC spy: two of these cases assert the very instant the
+    // Fixed rather than the usual systemUTC spy: two of these cases assert the very reading the
     // filter compared against, which a clock that ticks between the call and the check cannot give.
     @Spy
     private Clock clock = Clock.fixed(Instant.parse("2026-11-20T09:00:00Z"), ZoneOffset.UTC);
+
+    @Spy
+    private GroupClock groupClock = new GroupClock(clock);
 
     @InjectMocks
     private TaskBoardFilter taskBoardFilter;
@@ -63,6 +68,10 @@ class TaskBoardFilterTest {
     private final CriteriaBuilder cb = mock(CriteriaBuilder.class, RETURNS_DEEP_STUBS);
 
     private static final Long GROUP_ID = 10L;
+
+    // UTC, so the readings below are the server's own and the cases stay about the filter.
+    private static final Group GROUP =
+            Group.builder().idGroup(GROUP_ID).uid("grp-1").timeZone("UTC").build();
 
     private TaskBoardFilterRequest asked() {
         return new TaskBoardFilterRequest();
@@ -79,7 +88,7 @@ class TaskBoardFilterTest {
 
     @Test
     void narrow_nothingAsked_keepsTheChoresStillWaitingToBeDone() {
-        apply(taskBoardFilter.narrow(GROUP_ID, asked()));
+        apply(taskBoardFilter.narrow(GROUP, asked()));
 
         // The board is a to-do list, so a completed or archived chore is something you ask for.
         verify(root.get("status")).in(TaskStatus.OPEN);
@@ -90,7 +99,7 @@ class TaskBoardFilterTest {
         TaskBoardFilterRequest r = asked();
         r.setStatus(List.of());
 
-        apply(taskBoardFilter.narrow(GROUP_ID, r));
+        apply(taskBoardFilter.narrow(GROUP, r));
 
         verify(root.get("status")).in(TaskStatus.OPEN);
     }
@@ -100,7 +109,7 @@ class TaskBoardFilterTest {
         TaskBoardFilterRequest r = asked();
         r.setStatus(List.of(TaskStatus.COMPLETED));
 
-        apply(taskBoardFilter.narrow(GROUP_ID, r));
+        apply(taskBoardFilter.narrow(GROUP, r));
 
         verify(root.get("status")).in(Set.of(TaskStatus.COMPLETED));
     }
@@ -111,7 +120,7 @@ class TaskBoardFilterTest {
         r.setAssignedToUid("gm-4");
         when(groupMemberRepository.findByUid("gm-4")).thenReturn(Optional.of(member(GROUP_ID)));
 
-        apply(taskBoardFilter.narrow(GROUP_ID, r));
+        apply(taskBoardFilter.narrow(GROUP, r));
 
         verify(cb).equal(root.get("assignedTo").get("idGroupMember"), 4L);
     }
@@ -122,7 +131,7 @@ class TaskBoardFilterTest {
         r.setAssignedToUid("gm-4");
         when(groupMemberRepository.findByUid("gm-4")).thenReturn(Optional.of(member(77L)));
 
-        apply(taskBoardFilter.narrow(GROUP_ID, r));
+        apply(taskBoardFilter.narrow(GROUP, r));
 
         // Empty rather than 404: a board is a filter, and a filter matching nothing is not a
         // missing resource. It also reads the same as a uid naming nobody at all.
@@ -135,7 +144,7 @@ class TaskBoardFilterTest {
         r.setAssignedToUid("gm-nobody");
         when(groupMemberRepository.findByUid("gm-nobody")).thenReturn(Optional.empty());
 
-        apply(taskBoardFilter.narrow(GROUP_ID, r));
+        apply(taskBoardFilter.narrow(GROUP, r));
 
         verify(cb).disjunction();
     }
@@ -145,7 +154,7 @@ class TaskBoardFilterTest {
         TaskBoardFilterRequest r = asked();
         r.setUnassigned(true);
 
-        apply(taskBoardFilter.narrow(GROUP_ID, r));
+        apply(taskBoardFilter.narrow(GROUP, r));
 
         verify(cb).isNull(root.get("assignedTo"));
         verifyNoInteractions(groupMemberRepository);
@@ -159,7 +168,7 @@ class TaskBoardFilterTest {
 
         // Contradictory rather than empty: asking for one person's chores and for nobody's cannot
         // be what the caller meant, and an empty board would look like an answer.
-        assertThatThrownBy(() -> taskBoardFilter.narrow(GROUP_ID, r))
+        assertThatThrownBy(() -> taskBoardFilter.narrow(GROUP, r))
                 .isInstanceOf(InvalidRequestException.class);
     }
 
@@ -168,7 +177,7 @@ class TaskBoardFilterTest {
         TaskBoardFilterRequest r = asked();
         r.setAssignedToUid("   ");
 
-        apply(taskBoardFilter.narrow(GROUP_ID, r));
+        apply(taskBoardFilter.narrow(GROUP, r));
 
         verifyNoInteractions(groupMemberRepository);
     }
@@ -179,7 +188,7 @@ class TaskBoardFilterTest {
         r.setCategoryUid("   ");
         r.setTagUid("");
 
-        apply(taskBoardFilter.narrow(GROUP_ID, r));
+        apply(taskBoardFilter.narrow(GROUP, r));
 
         // "categoryUid=" with nothing after it used to bind a Long to null and so filter nothing.
         // A uid arrives as text, which would narrow to a board no row can match.
@@ -192,7 +201,7 @@ class TaskBoardFilterTest {
         TaskBoardFilterRequest r = asked();
         r.setTagUid("tag-7");
 
-        apply(taskBoardFilter.narrow(GROUP_ID, r));
+        apply(taskBoardFilter.narrow(GROUP, r));
 
         verify(query).subquery(Long.class);
     }
@@ -202,27 +211,29 @@ class TaskBoardFilterTest {
         TaskBoardFilterRequest r = asked();
         r.setPriority(List.of());
 
-        apply(taskBoardFilter.narrow(GROUP_ID, r));
+        apply(taskBoardFilter.narrow(GROUP, r));
 
         verify(root.get("priority"), never()).in(any(java.util.Collection.class));
     }
 
     @Test
     void narrow_overdueNotMentioned_addsNoDueDatePredicate() {
-        apply(taskBoardFilter.narrow(GROUP_ID, asked()));
+        apply(taskBoardFilter.narrow(GROUP, asked()));
 
-        // An absent filter must contribute no predicate rather than a comparison against now.
-        verify(cb, never()).lessThan(root.get("nextDueDate"), LocalDateTime.now(clock));
+        // An absent filter must contribute no predicate rather than a comparison against today.
+        verify(cb, never()).lessThan(root.get("dueDate"), LocalDate.now(clock));
     }
 
     @Test
-    void narrow_overdueAskedFor_comparesAgainstTheApplicationClock() {
+    void narrow_overdueAskedFor_comparesAgainstTheGroupsOwnDay() {
         TaskBoardFilterRequest r = asked();
         r.setOverdue(true);
 
-        apply(taskBoardFilter.narrow(GROUP_ID, r));
+        apply(taskBoardFilter.narrow(GROUP, r));
 
-        verify(cb).lessThan(root.get("nextDueDate"), LocalDateTime.now(clock));
+        // The group's calendar, not the server's: a board east of UTC would otherwise call a task
+        // late a day early and one west of it a day late.
+        verify(cb).lessThan(root.get("dueDate"), LocalDate.now(clock));
     }
 
     @Test
@@ -230,7 +241,7 @@ class TaskBoardFilterTest {
         TaskBoardFilterRequest r = asked();
         r.setQ("   ");
 
-        apply(taskBoardFilter.narrow(GROUP_ID, r));
+        apply(taskBoardFilter.narrow(GROUP, r));
 
         verify(cb, never()).like(any(), any(String.class));
     }

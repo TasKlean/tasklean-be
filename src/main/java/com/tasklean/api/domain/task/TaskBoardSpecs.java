@@ -10,6 +10,8 @@ import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -34,7 +36,8 @@ final class TaskBoardSpecs {
     private static final String ID_TASK = "idTask";
     private static final String IS_ACTIVE = "isActive";
     private static final String NAME = "name";
-    private static final String NEXT_DUE_DATE = "nextDueDate";
+    private static final String DUE_DATE = "dueDate";
+    private static final String DUE_TIME = "dueTime";
     private static final String PRIORITY = "priority";
     private static final String STATUS = "status";
     private static final String TAG = "tag";
@@ -132,16 +135,20 @@ final class TaskBoardSpecs {
      * only alternative is a flag that is wrong for every row between the due moment and the next
      * time something writes to it.
      *
-     * @param now     the cutoff, from the application clock
-     * @param overdue true for the ones past it, false for the ones that are not
+     * @param localNow what time it is where the group is, the clock a due date is written on
+     * @param overdue  true for the ones past it, false for the ones that are not
      * @return the specification
      */
-    public static Specification<Task> overdue(LocalDateTime now, boolean overdue) {
+    public static Specification<Task> overdue(LocalDateTime localNow, boolean overdue) {
         return (root, query, cb) -> {
-            // Only a chore still waiting to be done can be late; a completed one that was late is
-            // history, and an undated one has nothing to be late for.
+            // The same definition of late as TaskDue, in SQL: a day gone by, or today with a time
+            // of day already passed. A task with no time of day has all day, so only the first
+            // half can make it late.
             Predicate late = cb.and(
-                    cb.lessThan(root.get(NEXT_DUE_DATE), now),
+                    cb.or(cb.lessThan(root.get(DUE_DATE), localNow.toLocalDate()),
+                            cb.and(cb.equal(root.get(DUE_DATE), localNow.toLocalDate()),
+                                    cb.isNotNull(root.get(DUE_TIME)),
+                                    cb.lessThan(root.get(DUE_TIME), localNow.toLocalTime()))),
                     root.get(STATUS).in(TaskStatus.OPEN));
             if (overdue) {
                 return late;
@@ -149,7 +156,7 @@ final class TaskBoardSpecs {
             // The undated case is spelled out rather than left to the negation. Comparing a null
             // due date yields unknown, and NOT unknown is still unknown, so an undated chore would
             // be dropped from both sides of its own filter.
-            return cb.or(cb.isNull(root.get(NEXT_DUE_DATE)), cb.not(late));
+            return cb.or(cb.isNull(root.get(DUE_DATE)), cb.not(late));
         };
     }
 
@@ -212,20 +219,29 @@ final class TaskBoardSpecs {
         };
     }
 
+    // 1 for a null, 0 otherwise, so ordering on it puts the nulls at whichever end is asked for.
+    private static Expression<Integer> nullsRank(CriteriaBuilder cb, Expression<?> value) {
+        return cb.selectCase().when(cb.isNull(value), 1).otherwise(0).as(Integer.class);
+    }
+
     private static List<Order> orderFor(TaskSort sort, Root<Task> root, CriteriaBuilder cb) {
         Expression<String> name = root.get(NAME);
-        Expression<LocalDateTime> due = root.get(NEXT_DUE_DATE);
+        Expression<LocalDate> due = root.get(DUE_DATE);
+        Expression<LocalTime> time = root.get(DUE_TIME);
         // Postgres puts nulls last on ASC and first on DESC, so an undated chore would lead the
         // "latest due" board. Sorting on "is it undated" first settles it either way.
-        Order undatedLast = cb.asc(cb.selectCase()
-                .when(cb.isNull(due), 1)
-                .otherwise(0)
-                .as(Integer.class));
+        Order undatedLast = cb.asc(nullsRank(cb, due));
+        // The second null layer: a task with no time of day is due at the end of it, so it sorts
+        // after every timed task that day - and before them when the board reads latest first.
+        Expression<Integer> timelessRank = nullsRank(cb, time);
 
         return switch (sort == null ? TaskSort.DUE_ASC : sort) {
-            case DUE_ASC -> List.of(undatedLast, cb.asc(due), cb.asc(name));
-            case DUE_DESC -> List.of(undatedLast, cb.desc(due), cb.asc(name));
-            case PRIORITY_HIGH_FIRST -> List.of(cb.asc(priorityRank(root, cb)), undatedLast, cb.asc(due));
+            case DUE_ASC -> List.of(undatedLast, cb.asc(due), cb.asc(timelessRank), cb.asc(time),
+                    cb.asc(name));
+            case DUE_DESC -> List.of(undatedLast, cb.desc(due), cb.desc(timelessRank), cb.desc(time),
+                    cb.asc(name));
+            case PRIORITY_HIGH_FIRST -> List.of(cb.asc(priorityRank(root, cb)), undatedLast,
+                    cb.asc(due), cb.asc(timelessRank), cb.asc(time));
             case CREATED_DESC -> List.of(cb.desc(root.get(DATE_CREATED)));
             case NAME_ASC -> List.of(cb.asc(cb.lower(name)));
         };

@@ -1,0 +1,38 @@
+{
+  "NotificationContext": {
+    "groupUid": "String",
+    "groupName": "String",
+    "actorMemberUid": "String",
+    "actorName": "String",
+    "taskUid": "String",
+    "taskName": "String",
+    "dueDate": "LocalDate",
+    "dueTime": "LocalTime",
+    "dueZone": "String",
+    "recurrenceType": "RecurrenceType",
+    "targetMemberUid": "String",
+    "targetName": "String",
+    "stakeMemberUids": "Set<String>",
+    "changedFields": "List<String>",
+    "taskCount": "Integer",
+    "deviceName": "String",
+    "ipAddress": "String"
+  },
+  "NotificationOverrides": {
+    "channels": "ChannelOverride",
+    "entities": "Map<String, ChannelOverride>",
+    "events": "Map<String, ChannelOverride>"
+  },
+  "MemberNotificationSettings": {
+    "muted": "List<String>"
+  },
+  "ChannelOverride": {
+    "email": "Boolean",
+    "push": "Boolean"
+  },
+  "AuditFieldChange": {
+    "field": "String",
+    "from": "String",
+    "to": "String"
+  }
+}

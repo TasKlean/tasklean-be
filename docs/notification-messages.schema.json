@@ -23,6 +23,17 @@
       "type": "string",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?$"
     },
+    "localDate": {
+      "description": "A calendar day with no time and no offset. Satisfies format: date, so an ordinary date type reads it. It names a day on the clock dueZone gives, never a moment.",
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "localTime": {
+      "description": "A time of day with no offset, on the clock dueZone gives. Absent means no time was chosen.",
+      "type": "string",
+      "pattern": "^\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?$"
+    },
     "notificationContext": {
       "description": "What the notification carries about the occurrence: references to link to, and a snapshot of the names to show. Snapshotted rather than looked up, so a renamed or deleted task cannot rewrite a notification somebody already received. No rendered prose: the client builds the sentence, which is what makes it translatable. Also stored verbatim as the in-app record's jsonb, so what is in here is what is kept.",
       "type": "object",
@@ -53,8 +64,16 @@
           "description": "The task's name as it read at the time."
         },
         "dueDate": {
-          "$ref": "#/$defs/localDateTime",
-          "description": "The round's due moment, read on the recipient's timeZone. A task with no time of day chosen is stored with a 23:59 placeholder, which this still carries - until that becomes a real absence, a due time of 23:59 may be one nobody picked."
+          "$ref": "#/$defs/localDate",
+          "description": "The day the round was due, on the clock dueZone names. A day rather than a moment, because that is what somebody picked - so it is never converted and names the same day for every reader."
+        },
+        "dueTime": {
+          "$ref": "#/$defs/localTime",
+          "description": "The time of day the round was due, on the clock dueZone names. ABSENT MEANS NO TIME WAS CHOSEN - the task is due any time that day, so state the day alone rather than invent an hour. The 23:59 placeholder is gone."
+        },
+        "dueZone": {
+          "type": "string",
+          "description": "The IANA zone dueDate and dueTime are written on, e.g. Europe/Ljubljana. On a channel message it is the recipient's own zone, the pair having already been read on it; on the stored in-app record it is the group's. A label, not an instruction: the reading is done, so print the name and look nothing up."
         },
         "recurrenceType": {
           "type": "string",

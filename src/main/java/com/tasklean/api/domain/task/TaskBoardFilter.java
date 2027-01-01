@@ -1,5 +1,7 @@
 package com.tasklean.api.domain.task;
 
+import com.tasklean.api.domain.group.GroupClock;
+import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.common.exception.InvalidRequestException;
 import com.tasklean.api.common.validation.FieldLimits;
 import com.tasklean.api.domain.groupmember.GroupMember;
@@ -11,8 +13,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Component;
 
-import java.time.Clock;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -29,17 +29,18 @@ import java.util.stream.Collectors;
 class TaskBoardFilter {
 
     private final GroupMemberRepository groupMemberRepository;
-    private final Clock clock;
+    private final GroupClock groupClock;
 
     /**
      * Narrows a household's board by what the request asked for.
      *
-     * @param groupId the household whose board is being read
+     * @param group   the household whose board is being read
      * @param query   the request's filter parameters
      * @return the household's live tasks narrowed by every filter the caller sent
      * @throws InvalidRequestException if the request asks for one assignee and no assignee at once
      */
-    public Specification<Task> narrow(Long groupId, TaskBoardFilterRequest query) {
+    public Specification<Task> narrow(Group group, TaskBoardFilterRequest query) {
+        Long groupId = group.getIdGroup();
         Specification<Task> spec = TaskBoardSpecs.liveInGroup(groupId)
                 .and(TaskBoardSpecs.withStatusIn(statuses(query.getStatus())))
                 .and(TaskBoardSpecs.withResponseFetched())
@@ -56,7 +57,7 @@ class TaskBoardFilter {
             spec = spec.and(TaskBoardSpecs.withPriorityIn(priorities));
         }
         if (query.getOverdue() != null) {
-            spec = spec.and(TaskBoardSpecs.overdue(LocalDateTime.now(clock), query.getOverdue()));
+            spec = spec.and(TaskBoardSpecs.overdue(groupClock.nowAt(group), query.getOverdue()));
         }
         String needle = trimmed(query.getQ());
         if (needle != null) {

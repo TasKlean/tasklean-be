@@ -31,7 +31,7 @@ public class TaskNotifications {
     // priority and the time estimate move quietly, and the assignment fields are out because they
     // have events of their own - left in, one edit would tell the new holder twice.
     private static final Set<String> NOTIFIABLE_FIELDS =
-            Set.of("name", "nextDueDate", "recurrenceType", "requiresPhotoProof", "status");
+            Set.of("name", "dueDate", "dueTime", "recurrenceType", "requiresPhotoProof", "status");
 
     private final NotificationHandoff notificationHandoff;
 
@@ -212,6 +212,10 @@ public class TaskNotifications {
         notificationHandoff.raiseGroupNotification(event,
                 context(task, actor)
                         .dueDate(round.getDueDate())
+                        // The round stores only its day, so the time of day is the task's own -
+                        // the one a board shows for it and the only one there is to state.
+                        .dueTime(task.getDueTime())
+                        .dueZone(task.getGroup().getTimeZone())
                         .stakeMemberUids(stakeOf(task, round.getAttributedTo()))
                         .build());
     }

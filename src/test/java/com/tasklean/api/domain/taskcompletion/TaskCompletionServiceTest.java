@@ -40,6 +40,7 @@ import org.springframework.security.access.AccessDeniedException;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -108,7 +109,8 @@ class TaskCompletionServiceTest {
     private static final Long CALLER_USER_ID = 7L;
     private static final Long CALLER_MEMBER_ID = 5L;
     private static final Long OWNER_MEMBER_ID = 8L;
-    private static final LocalDateTime DUE = LocalDateTime.of(2026, 11, 16, 9, 0);
+    private static final LocalDate DUE = LocalDate.of(2026, 11, 16);
+    private static final LocalTime DUE_TIME = LocalTime.of(9, 0);
 
     private GroupMember member(Long id) {
         return GroupMember.builder().idGroupMember(id).isActive(true)
@@ -126,7 +128,7 @@ class TaskCompletionServiceTest {
 
     private Task task() {
         return Task.builder().idTask(TASK_ID).uid(TASK_UID).name("Clean").status(TaskStatus.TODO)
-                .nextDueDate(DUE).estimatedTimeMinutes(15)
+                .dueDate(DUE).dueTime(DUE_TIME).estimatedTimeMinutes(15)
                 .group(Group.builder().idGroup(GROUP_ID).uid("grp-1").timeZone("UTC").build())
                 .build();
     }
@@ -357,7 +359,7 @@ class TaskCompletionServiceTest {
     @Test
     void complete_undatedOneOffAlreadyDone_isRefusedOnItsStatus() {
         Task task = task();
-        task.setNextDueDate(null);
+        task.setDueDate(null);
         task.setStatus(TaskStatus.COMPLETED);
         lockedWithoutSaving(task);
         callerIsMember();
@@ -375,17 +377,17 @@ class TaskCompletionServiceTest {
     void complete_recurringChore_rollsForwardFromTheDueDateAndStaysOpen() {
         Task task = task();
         task.setRecurrenceType(RecurrenceType.WEEKLY);
-        LocalDateTime nextWeek = DUE.plusWeeks(1);
-        when(recurrenceSchedule.rollForward(eq(RecurrenceType.WEEKLY), any(), eq(DUE), any(), any()))
+        LocalDate nextWeek = DUE.plusWeeks(1);
+        when(recurrenceSchedule.rollForward(eq(RecurrenceType.WEEKLY), any(), eq(DUE), any()))
                 .thenReturn(nextWeek);
 
         TaskCompletionResponse response = complete(task);
 
         // Counted from the due date, not from now, so a weekly Monday chore done on Thursday is
         // next due the following Monday.
-        assertThat(savedTask().getNextDueDate()).isEqualTo(nextWeek);
+        assertThat(savedTask().getDueDate()).isEqualTo(nextWeek);
         assertThat(savedTask().getStatus()).isEqualTo(TaskStatus.TODO);
-        assertThat(response.getTaskNextDueDate()).isEqualTo(nextWeek);
+        assertThat(response.getTaskDueDate()).isEqualTo(nextWeek);
     }
 
     @Test
@@ -401,7 +403,7 @@ class TaskCompletionServiceTest {
     @Test
     void complete_undatedOneOff_stillRecordsTheEntryWithNoRound() {
         Task undated = task();
-        undated.setNextDueDate(null);
+        undated.setDueDate(null);
 
         complete(undated);
 
@@ -418,7 +420,7 @@ class TaskCompletionServiceTest {
         assertThat(savedTask().getStatus()).isEqualTo(TaskStatus.COMPLETED);
         assertThat(savedTask().getDateCompleted()).isNotNull();
         assertThat(response.getTaskStatus()).isEqualTo(TaskStatus.COMPLETED);
-        verify(recurrenceSchedule, never()).rollForward(any(), any(), any(), any(), any());
+        verify(recurrenceSchedule, never()).rollForward(any(), any(), any(), any());
     }
 
     @Test
@@ -472,7 +474,7 @@ class TaskCompletionServiceTest {
         locked(task);
         callerIsMember();
         completionSaves();
-        when(recurrenceSchedule.rollForward(any(), any(), eq(DUE), any(), any())).thenReturn(DUE.plusDays(1));
+        when(recurrenceSchedule.rollForward(any(), any(), eq(DUE), any())).thenReturn(DUE.plusDays(1));
 
         SkipTaskRequest request = new SkipTaskRequest();
         request.setNote("away this week");
@@ -481,7 +483,7 @@ class TaskCompletionServiceTest {
         // A skipped round happened and nobody did it, which is a different fact from it never
         // having come round - so the schedule moves on exactly as it does for a done one.
         assertThat(saved().getOutcome()).isEqualTo(TaskOutcome.SKIPPED);
-        assertThat(savedTask().getNextDueDate()).isEqualTo(DUE.plusDays(1));
+        assertThat(savedTask().getDueDate()).isEqualTo(DUE.plusDays(1));
         // On the chore, not on the row the skip wrote: a round has no CREATE entry of its own,
         // so on its own id it would be invisible to every member but the one who skipped it.
         verify(auditLogService).recordEvent(eq(AuditEntityType.TASK), eq(TASK_ID),
@@ -564,15 +566,19 @@ class TaskCompletionServiceTest {
     @Test
     void getHistory_aCursor_resumesAfterThatPosition() {
         when(taskRepository.findByUidAndIsActiveTrue(TASK_UID)).thenReturn(Optional.of(task()));
-        when(keysetCursor.decode("page-2")).thenReturn(new KeysetCursor.Position(DUE, entryUid(9L)));
-        when(taskCompletionRepository.findHistoryAfter(eq(TASK_ID), eq(DUE), eq(entryUid(9L)), any(Limit.class)))
+        LocalDateTime finishedAt = DUE.atTime(DUE_TIME);
+        when(keysetCursor.decode("page-2"))
+                .thenReturn(new KeysetCursor.Position(finishedAt, entryUid(9L)));
+        when(taskCompletionRepository.findHistoryAfter(
+                eq(TASK_ID), eq(finishedAt), eq(entryUid(9L)), any(Limit.class)))
                 .thenReturn(List.of());
 
         taskCompletionService.getHistory(TASK_UID, query("page-2", 20));
 
         // A separate finder, not a null guard in the query: Postgres cannot infer a bare
         // parameter's type inside an "is null" test and refuses the statement.
-        verify(taskCompletionRepository).findHistoryAfter(eq(TASK_ID), eq(DUE), eq(entryUid(9L)), any(Limit.class));
+        verify(taskCompletionRepository).findHistoryAfter(
+                eq(TASK_ID), eq(finishedAt), eq(entryUid(9L)), any(Limit.class));
         verify(taskCompletionRepository, never()).findHistory(any(), any(Limit.class));
     }
 
@@ -654,7 +660,7 @@ class TaskCompletionServiceTest {
         TaskCompletion entry = entry(99L, DUE);
         Task task = task();
         task.setStatus(TaskStatus.COMPLETED);
-        task.setNextDueDate(DUE.plusWeeks(1));
+        task.setDueDate(DUE.plusWeeks(1));
         when(taskCompletionRepository.findDetailedByUid(entryUid(99L))).thenReturn(Optional.of(entry));
         locked(task);
         when(taskCompletionRepository.findLatestByTask(TASK_ID)).thenReturn(Optional.of(entry));
@@ -664,7 +670,7 @@ class TaskCompletionServiceTest {
 
         // The stored due date is what makes this exact rather than a guess.
         assertThat(entry.getIsActive()).isFalse();
-        assertThat(savedTask().getNextDueDate()).isEqualTo(DUE);
+        assertThat(savedTask().getDueDate()).isEqualTo(DUE);
         assertThat(savedTask().getStatus()).isEqualTo(TaskStatus.TODO);
         assertThat(response.getTaskStatus()).isEqualTo(TaskStatus.TODO);
         // The round taken back, which the entry's own timestamp cannot say: an undo happens
@@ -793,7 +799,7 @@ class TaskCompletionServiceTest {
         return "tc-uid-" + id;
     }
 
-    private TaskCompletion entry(Long id, LocalDateTime dueDate) {
+    private TaskCompletion entry(Long id, LocalDate dueDate) {
         return TaskCompletion.builder().idTaskCompletion(id).uid(entryUid(id)).task(task()).dueDate(dueDate)
                 .outcome(TaskOutcome.DONE).isActive(true)
                 .attributedTo(member(CALLER_MEMBER_ID))
@@ -811,29 +817,30 @@ class TaskCompletionServiceTest {
     @Test
     void complete_roundNotDueYet_isRecordedAgainstThatRound() {
         Task ahead = repeating();
-        LocalDateTime due = LocalDateTime.now(ZoneOffset.UTC).plusDays(3);
-        ahead.setNextDueDate(due);
+        LocalDate due = LocalDate.now(ZoneOffset.UTC).plusDays(3);
+        ahead.setDueDate(due);
         locked(ahead);
         callerIsMember();
         completionSaves();
-        when(recurrenceSchedule.rollForward(any(), any(), any(), any(), any())).thenReturn(due.plusWeeks(1));
+        when(recurrenceSchedule.rollForward(any(), any(), any(), any())).thenReturn(due.plusWeeks(1));
 
         taskCompletionService.complete(TASK_UID, new CompleteTaskRequest(), CALLER_USER_ID);
 
         // Doing a chore before it is due is still work that happened, and it is recorded against
         // the round it was for - the roll counts from there, so the schedule does not slide.
         assertThat(saved().getDueDate()).isEqualTo(due);
-        verify(recurrenceSchedule).rollForward(any(), any(), eq(due), any(), any());
+        verify(recurrenceSchedule).rollForward(any(), any(), eq(due), any());
     }
 
     @Test
-    void complete_roundStoredOnTheNextUtcDate_isStillTodayWhereTheGroupIs() {
-        // 01:00 UTC on the 26th is the 25th in New York, so this round is due today there while the
-        // stored value's own date says tomorrow - read off that date, it looked like a second tap.
+    void complete_theGroupsOwnDay_isRecordedWithoutLookingForAnEarlierRound() {
+        // A due date is the day somebody picked on the group's own clock, so the stored value is
+        // already the answer to "which day is this round for" - there is no reading of it that
+        // could land on another day and make today's round look like a second tap.
         doReturn(LocalDate.parse("2026-11-25")).when(groupClock).today(any());
         Task task = repeating();
         task.getGroup().setTimeZone("America/New_York");
-        task.setNextDueDate(LocalDateTime.parse("2026-11-26T01:00"));
+        task.setDueDate(LocalDate.parse("2026-11-25"));
         locked(task);
         callerIsMember();
         completionSaves();
@@ -841,23 +848,23 @@ class TaskCompletionServiceTest {
         taskCompletionService.complete(TASK_UID, new CompleteTaskRequest(), CALLER_USER_ID);
 
         assertThat(saved().getOutcome()).isEqualTo(TaskOutcome.DONE);
-        // It never even looks for an earlier round: the round is due today where the group is, so
-        // the guard returns before the early-completion branch it used to fall into.
+        // The round is due today where the group is, so the guard returns before the
+        // early-completion branch.
         verify(taskCompletionRepository, never()).findLatestByTask(TASK_ID);
     }
 
     @Test
-    void complete_groupBehindUtc_stillRefusesARoundThatIsTomorrowWhereItIs() {
-        // The mirror: 02:00 UTC is still the 24th in New York, so the round really is tomorrow's and
-        // the entry really is today's. On the server's calendar both read as one day, letting it through.
+    void complete_aRoundThatIsTomorrowWhereTheGroupIs_isStillRefused() {
+        // The cap holds on the group's calendar: tomorrow's round with today's already recorded is
+        // one tap too many, whatever zone the server happens to be in.
         doReturn(LocalDate.parse("2026-11-24")).when(groupClock).today(any());
         Task task = repeating();
         task.getGroup().setTimeZone("America/New_York");
-        task.setNextDueDate(LocalDateTime.parse("2026-11-25T14:00"));
+        task.setDueDate(LocalDate.parse("2026-11-25"));
         lockedWithoutSaving(task);
         callerIsMember();
         when(taskCompletionRepository.findLatestByTask(TASK_ID))
-                .thenReturn(Optional.of(entry(99L, LocalDateTime.parse("2026-11-24T14:00"))));
+                .thenReturn(Optional.of(entry(99L, LocalDate.parse("2026-11-24"))));
 
         assertThatThrownBy(() -> taskCompletionService.complete(
                 TASK_UID, new CompleteTaskRequest(), CALLER_USER_ID))
@@ -870,12 +877,12 @@ class TaskCompletionServiceTest {
     @Test
     void complete_whenARoundWasAlreadyDoneAhead_isRefused() {
         Task ahead = repeating();
-        ahead.setNextDueDate(LocalDateTime.now(ZoneOffset.UTC).plusDays(10));
+        ahead.setDueDate(LocalDate.now(ZoneOffset.UTC).plusDays(10));
         lockedWithoutSaving(ahead);
         callerIsMember();
         // The round the tap before this one recorded, still ahead of today.
         when(taskCompletionRepository.findLatestByTask(TASK_ID))
-                .thenReturn(Optional.of(entry(99L, LocalDateTime.now(ZoneOffset.UTC).plusDays(3))));
+                .thenReturn(Optional.of(entry(99L, LocalDate.now(ZoneOffset.UTC).plusDays(3))));
 
         assertThatThrownBy(() -> taskCompletionService.complete(TASK_UID, new CompleteTaskRequest(), CALLER_USER_ID))
                 .isInstanceOf(BusinessRuleException.class)
@@ -889,14 +896,14 @@ class TaskCompletionServiceTest {
     @Test
     void complete_whenTheRoundDoneAheadHasItselfPassed_isAllowedEarlyAgain() {
         Task ahead = repeating();
-        LocalDateTime due = LocalDateTime.now(ZoneOffset.UTC).plusDays(3);
-        ahead.setNextDueDate(due);
+        LocalDate due = LocalDate.now(ZoneOffset.UTC).plusDays(3);
+        ahead.setDueDate(due);
         locked(ahead);
         callerIsMember();
         completionSaves();
         when(taskCompletionRepository.findLatestByTask(TASK_ID))
-                .thenReturn(Optional.of(entry(99L, LocalDateTime.now(ZoneOffset.UTC).minusDays(4))));
-        when(recurrenceSchedule.rollForward(any(), any(), any(), any(), any())).thenReturn(due.plusWeeks(1));
+                .thenReturn(Optional.of(entry(99L, LocalDate.now(ZoneOffset.UTC).minusDays(4))));
+        when(recurrenceSchedule.rollForward(any(), any(), any(), any())).thenReturn(due.plusWeeks(1));
 
         taskCompletionService.complete(TASK_UID, new CompleteTaskRequest(), CALLER_USER_ID);
 
@@ -908,13 +915,14 @@ class TaskCompletionServiceTest {
     @Test
     void complete_roundDueLaterTheSameDay_isAllowed() {
         Task ahead = task();
-        ahead.setNextDueDate(LocalDateTime.now(ZoneOffset.UTC).toLocalDate().atTime(23, 59));
+        ahead.setDueDate(LocalDate.now(ZoneOffset.UTC));
+        ahead.setDueTime(LocalTime.of(23, 30));
         ahead.setRecurrenceType(RecurrenceType.WEEKLY);
         locked(ahead);
         callerIsMember();
         completionSaves();
-        when(recurrenceSchedule.rollForward(any(), any(), any(), any(), any()))
-                .thenReturn(LocalDateTime.now(ZoneOffset.UTC).plusDays(7));
+        when(recurrenceSchedule.rollForward(any(), any(), any(), any()))
+                .thenReturn(LocalDate.now(ZoneOffset.UTC).plusDays(7));
 
         taskCompletionService.complete(TASK_UID, new CompleteTaskRequest(), CALLER_USER_ID);
 
@@ -926,7 +934,7 @@ class TaskCompletionServiceTest {
     @Test
     void skip_roundNotDueYet_isRefused() {
         Task ahead = task();
-        ahead.setNextDueDate(LocalDateTime.now(ZoneOffset.UTC).plusDays(3));
+        ahead.setDueDate(LocalDate.now(ZoneOffset.UTC).plusDays(3));
         lockedWithoutSaving(ahead);
         callerIsMember();
 

@@ -47,7 +47,17 @@ public class GroupClock {
      * @return its local date
      */
     public LocalDate today(Group group) {
-        return LocalDate.ofInstant(clock.instant(), zoneOf(group));
+        return nowAt(group).toLocalDate();
+    }
+
+    /**
+     * What time it is where the group is, ready to compare against a due date written on its clock.
+     *
+     * @param group the group
+     * @return its local date and time
+     */
+    public LocalDateTime nowAt(Group group) {
+        return LocalDateTime.ofInstant(clock.instant(), zoneOf(group));
     }
 
     /**

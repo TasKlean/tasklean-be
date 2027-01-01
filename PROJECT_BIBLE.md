@@ -111,10 +111,10 @@ The `role` column is CHECK-constrained to `'GROUP_ADMIN'` or `'GROUP_MEMBER'` (t
 - **Priorities**: `HIGH`, `MEDIUM`, `LOW` - the `TaskPriority` enum, same CHECK constraint
 - **Recurrence types**: `DAILY`, `WEEKLY`, `MONTHLY`, `CUSTOM` (CHECK constraint, nullable)
 - **Archiving vs deleting**: `POST /api/tasks/{uid}/archive` sets `status = ARCHIVED` - off every board, still counted in a share. Deleting sets `is_active = false` and the task stops being reachable by uid. Archiving twice writes **no second entry**, because an empty `AuditChanges` means nothing moved
-- **A due date a caller sends is an `OffsetDateTime`**, converted to UTC at the boundary like the audit feed's bounds, while the response stays naive UTC. A naive inbound value would shift the due date by the caller's own offset and report nothing wrong. A recurring task without one is a **400**: `next_due_date` is the schedule's only anchor, and nothing later would supply it
+- **A due date a caller sends is not a timestamp** (V47): a `LocalDate` plus an optional `LocalTime`, both on the group's clock, because it is an appointment rather than a moment. It was an `OffsetDateTime` converted to UTC, which meant "20:00 Tuesday" named a different hour to each member and "sometime Tuesday" had no way to be said at all. A time with no day is a **400**, and so is a recurring task with no day: `due_date` is the schedule's only anchor, and nothing later would supply it
 - **Assignment ends with the membership**: `TaskAssignmentRelease` unassigns every `OPEN` task of a membership that ends, from both paths that end one (`GroupMemberService.deactivate`, which covers removal and leaving, and `MembershipClosure.end`). Left assigned, a chore reads as somebody's when that somebody has gone, and nobody else claims it. A `COMPLETED` or `ARCHIVED` task keeps its assignee - there it records who did the work, not who owes it. No audit entry of its own: the `MEMBER_REMOVED`/`MEMBER_LEFT` entry already says why. The group-delete cascade deliberately skips it, since no board will read that household again
 - **Recurrence**: all of it lives in `RecurrenceSchedule` (`domain/task`) - `next` for one step on, `rollForward` for the first due date past a cutoff, `anchorFor` for the pattern to store. It takes a cutoff rather than a `Clock`, so every rule is provable without a mock. **Each of the three takes the `Group`, because a step is one day, week or month of its calendar rather than a fixed period**: a due date is stored as a moment, a local day is 23 or 25 hours twice a year, and adding to the moment therefore lost a day of a daily task each spring, repeated one each autumn, and moved a weekly task to a different weekday permanently. `anchorFor` reads the day of the month on that calendar for the same reason - a task due late in a zone behind UTC is stored on the next UTC day, which recorded the 31st as the 1st. The cutoff `rollForward` compares against needs no zone at all, both sides being moments; only *which day* a due date falls on does, and that is settled inside each step. **A step into the hour the clocks skip resolves forward by the gap and keeps the new time**, the following step counting from there - accepted rather than handled, being one hour once a year for a task due 02:00 or 02:30, and removed outright by storing the day and time separately. `RecurrenceType` is the enum behind the column's CHECK constraint
-- **Recurrence pattern**: JSONB column, **server-set, never sent by a caller**. `next_due_date` is the single schedule anchor, so DAILY and WEEKLY need no pattern at all; MONTHLY stores `{"dayOfMonth": N}` taken from the first due date, so a February clamp cannot ratchet the schedule earlier for good. `CUSTOM` is unimplemented
+- **Recurrence pattern**: JSONB column, **server-set, never sent by a caller**. `due_date` is the single schedule anchor, so DAILY and WEEKLY need no pattern at all; MONTHLY stores `{"dayOfMonth": N}` taken from the first due date, so a February clamp cannot ratchet the schedule earlier for good. `CUSTOM` is unimplemented
 - **Photo proof**: `requires_photo_proof` flag, set by the task's creator; the photo is an upload of ours in `TaskCompletion.completion_photo_uid` (V32), never a URL
 - **Completion**: each instance is its own `TaskCompletion` row, so a recurring task accumulates history. `UNIQUE (task_id, due_date) WHERE is_active` is what stops one instance being recorded twice; a one-off task has no `due_date`, and nulls are distinct in Postgres, so that case is guarded by `status = COMPLETED` instead. The endpoints that write and read those rows are in *Recording a round of a chore*
 - **Nudging** (`POST /api/tasks/{uid}/nudge`): any member tells whoever holds a task that somebody is waiting on it. Any member, since asking is not a right over the task - but it must be **assigned**, still **`TaskStatus.OPEN`**, and not the caller's own, each refused with a 409 of its own (`TASK_NOT_ASSIGNED`, `TASK_NOT_OPEN`, `TASK_NUDGE_SELF`). A nudge says *this is yours and it is waiting*, so a task nobody holds has nothing to nudge about and the fix is to assign it; a finished or retired one is waiting on nobody, and its holder could do nothing about it. It **changes nothing**, so it answers no body and writes no audit entry: the trail records changes to a task, and the holder's own notification already names who nudged them and when. The read is transactional only because naming the actor walks from their membership to their account.
@@ -196,17 +196,17 @@ Seven decisions worth keeping:
 - **Page numbers, not a cursor - the one deliberate exception** to the rule under **AuditLog design**. A client needs "page 3 of 7" and a total to render a pager at all, which a keyset cannot give, and a chore list churns far less than an append-only feed. The known cost is that a page shifts if the matching set changes between requests; the `id_task` tiebreak on every ordering bounds it to ties, not to the whole page.
 - **The narrowing composes `Specification`s** (`TaskBoardSpecs` + `TaskBoardFilter`), exactly like the audit feed: eight optional filters are 2⁸ finders otherwise, and an absent filter must contribute no predicate rather than a typed `is null` test. The household scope is composed **onto**, never replaced.
 - **`carryingTag` is an `exists` subquery, not a join.** A join returns a row per matching join row, which multiplies a task across the page and corrupts the total the page numbers are derived from.
-- **The ordering lives in the specification, and the `Pageable` goes in unsorted.** `PRIORITY_HIGH_FIRST` cannot be named as a property: `TaskPriority` is `@Enumerated(STRING)`, so the column sorts HIGH, LOW, MEDIUM. It needs a `CASE` expression, and splitting the orderings across two places would leave two places to look. Undated chores sort last either way, via a leading `CASE WHEN next_due_date IS NULL` key - Postgres puts nulls last on ASC but first on DESC.
+- **The ordering lives in the specification, and the `Pageable` goes in unsorted.** `PRIORITY_HIGH_FIRST` cannot be named as a property: `TaskPriority` is `@Enumerated(STRING)`, so the column sorts HIGH, LOW, MEDIUM. It needs a `CASE` expression, and splitting the orderings across two places would leave two places to look. Undated chores sort last either way, via a leading `CASE WHEN due_date IS NULL` key - Postgres puts nulls last on ASC but first on DESC, and the Criteria API has no `NULLS LAST` to say it with. A task with no time of day sorts after the timed ones on its day, by the same trick.
 - **The fetch and the ordering are both skipped on the count query**, guarded on `query.getResultType()`. A fetch join there leaves the association with no owner in the selection and Hibernate rejects the statement outright; an `order by` on a count is wasted work. The content query carries all five joins, and the page's tags come from **one** batch query (`TaskTagRepository.findActiveByTasks`), skipped entirely when the page is empty - five statements for a page, whatever its size.
 - **`overdue` is derived, never stored**, and defined once for both the filter and the response: a due date in the past *and* a status in `TaskStatus.OPEN`. A stored flag is wrong for every row between the due moment and the next write. In SQL the negative case has to spell the null out - `due IS NULL OR NOT (…)` - because comparing a null due date yields unknown and `NOT unknown` is still unknown, which dropped undated chores from **both** sides of their own filter.
 
-A uid naming nobody, or somebody in another household, is an **empty board** rather than a 404, matching `AuditLogFilter`: a board is a filter, and a filter that matched nothing is not a missing resource. No migration was needed - `idx_task_group_status_due` on `(group_id, status, next_due_date)` came with V32 for this query.
+A uid naming nobody, or somebody in another household, is an **empty board** rather than a 404, matching `AuditLogFilter`: a board is a filter, and a filter that matched nothing is not a missing resource. `idx_task_group_status_due` on `(group_id, status, next_due_date)` came with V32 for this query; V47 added `idx_task_group_status_due_date` beside it on the civil `due_date`, and a later migration drops the original with the column.
 
 <a id="recording-a-round-of-a-chore"></a>
 ### Writing off a round nobody did
 
 A neglected chore used to sit on a stale anchor for ever: nothing recorded that its round had come
-and gone, so its history had a hole and `next_due_date` stayed in the past. `TaskMissSweeper` closes
+and gone, so its history had a hole and its due date stayed in the past. `TaskMissSweeper` closes
 that every 30 minutes, in `UploadSweeper`'s shape - a work list of uids, then each chore **locked and committed
 on its own**, so one chore that cannot be swept costs that chore and not the run. It is its own
 component for the same reason: the work is per-task rather than one statement.
@@ -302,7 +302,7 @@ beside the boundary instead of on it.
 
 Doing the work, and what the schedule does afterwards. A round is one `TaskCompletion` row -
 `due_date` (which round), `outcome`, `minutes`, `date_completed` (when it was actually done) - and
-`task.next_due_date` is the anchor it moves.
+`task.due_date` is the anchor it moves.
 
 `POST /api/tasks/{uid}/complete` and `/skip` answer **201**; `/claim` and `PUT /{uid}/assignee` move
 the assignee; `GET /{uid}/completions` reads the history; `GET` and `DELETE /api/task-completions/{uid}`
@@ -372,28 +372,38 @@ read and undo one entry.
   to avoid. Reading both sides the same way is what makes that class of bug structurally impossible
   rather than merely handled.
 - **`GroupClock` is the only thing that reads a group's zone**, and every rule about which *day*
-  something falls on goes through it: what day it is there (`today`), which of its days a stored
-  moment belongs to (`dayOf`), and when one of its days begins (`startOfDay`). It **throws rather
+  something falls on goes through it: what day it is there (`today`), what time it is there (`nowAt`),
+  which of its days a stored moment belongs to (`dayOf`), and when one of its days begins
+  (`startOfDay`). It **throws rather
   than defaulting to UTC** for a group without a zone - a default there is precisely the
   one-calendar-for-everybody behaviour the column was added to replace. `startOfDay` goes through
   `atStartOfDay(zone)`, so a day whose midnight the clocks skip gets its first real instant instead
   of one that never happened, which is what makes a boundary built from it exact every day of the
-  year. Its own component for the same reason as `RecurrenceSchedule`: arithmetic over a date and
-  the clock, shared by four rules, provable without a mock.
-- **A corrected zone may take the tasks with it** (`keepTaskTimes`). What is stored is the moment,
-  not the hour somebody typed, so changing the zone alone leaves every task reading at a different
-  time of day. That is right for a household that has actually moved and wrong for a zone recorded
-  wrong in the first place, and only the admin knows which - hence a flag on the request rather than
-  a rule. `TaskTimeZoneShift` reads each outstanding moment on the old clock and writes the same
-  reading back on the new one, which is why `updateGroup` captures the previous zone **before** the
+  year. Its own component for the same reason `RecurrenceSchedule` and `TaskDue` are: work with a
+  different shape from the service around it, shared by several rules, provable without a mock.
+- **What a day-long due date means is stated once** (`TaskDue`). A null `due_time` is "sometime
+  that day", so the deadline is the end of the day rather than any moment within it - and that one
+  rule decides both whether a task reads as overdue and whether the sweep writes its round off.
+  `isPast` is static and pure, so `TaskResponse.from` can share it; `deadlineOf` needs the group's
+  zone and goes through `GroupClock.startOfDay`, so the end of a day whose midnight the clocks
+  skip is that day's first real instant rather than one that never happened.
+- **A corrected zone may take the tasks with it** (`keepTaskTimes`). Since V47 what is stored is
+  the day and time somebody typed, so changing the zone alone leaves every task reading exactly as
+  it did and simply meaning a different moment. That is right for a zone recorded wrong in the first
+  place and wrong for a household that has actually moved, and only the admin knows which - hence a
+  flag on the request rather than a rule. **Keeping the times of day is now the free answer**, so it
+  is keeping the moments that costs a rewrite, which is what an absent flag asks for.
+  `TaskTimeZoneShift.keepMoments` reads each outstanding day and time on the old clock and writes
+  the same instant back on the new one, which is why `updateGroup` captures the previous zone **before** the
   tracked sets apply the new one: taken afterwards there is nothing left to convert from. It locks
   the group, two admins correcting at once each shifting by their own delta being unrecoverable
   afterwards. Only the round a task is **parked** on moves with it - without that the sweep would
   write the same round off twice and a late completion would duplicate it - while every earlier
   round is history and is neither read nor moved. A destination already holding an active round is
   skipped and logged, `uq_tc_task_due` ruling the move out and a forced one parking the anchor on a
-  round nothing can resolve. The trail keeps the **instruction**, not a count: a request field and a
-  flag, where a count would read as a property the group does not have.
+  round nothing can resolve. A task with no time of day is left alone: "sometime Tuesday" names no
+  moment to keep. The trail keeps the **instruction**, not a count: a request field and a flag,
+  where a count would read as a property the group does not have.
 - **The due-date rule is judged on the group's own clock**, not the caller's. The offset on the field
   still says which *moment* the caller meant; the group's zone says which of its days that moment
   falls on. Judged on the caller's offset instead, somebody west of the group could store a time the
@@ -404,7 +414,7 @@ read and undo one entry.
   graph-free because `FOR UPDATE` cannot be applied to the nullable side of an outer join). The
   `exists` check on `(task_id, due_date)` is **not** the double-tap guard - behind the lock a second
   caller always reads an anchor the first already moved. It catches an anchor moved *back* onto a
-  recorded round, which an admin editing `nextDueDate` is the way to do, and turns the unique index's
+  recorded round, which an admin editing `dueDate` is the way to do, and turns the unique index's
   500 into a 409.
 - **`minutes` is a snapshot, and a skipped round gets none of it.** Reported minutes win, the task's
   estimate fills in otherwise, so a later edit to the estimate cannot rewrite what last month's share
@@ -723,7 +733,7 @@ Polymorphic via `entity_type` (VARCHAR) + `entity_id` (BIGINT) - string discrimi
 - **Disclose only a value already visible on the thing itself and meaningless out of context** - an enum, a flag, a number, a date, a presentational token. Never text a person wrote (`name`, `description`), never an image key, never a secret (`inviteCode` is tracked **by name** and must stay that way, its value being a join credential), and never an internal id - `assignedToUid` names the field only, a membership uid saying nothing to a reader, and "assigned from Bob to Alice" needing the member resolved to a name, which is a later change. Type is a hint, not the rule: `categoryUid` is a reference and withheld, while `priority`, `status` and `recurrenceType` are enums whose values a reader most wants.
 - The old value must be read before the setter overwrites it, so **`set(field, getter, setter, newValue)` does both in one call** rather than leaving a tracked field nobody set. `track(field, old, new)` is for an association, compared **by id** - two loads of one row are not the same object. Blank text and absent text compare equal, so a form posting an empty box over an empty column is not a change.
 - **An update that changed nothing writes no entry at all**, and the skip lives in `recordEvent` rather than at the 8 call sites: an empty `AuditChanges` means "nothing moved" while a null one means "not a tracked update" and always writes.
-- Field names are the **DTO's**, not the column's (`nextDueDate`, `assignedToUid`), the FE rendering them.
+- Field names are the **DTO's**, not the column's (`dueDate`, `assignedToUid`), the FE rendering them.
 - `AuditTrackedFieldsTest` is both the guard and the register: it reflects over each request DTO and fails until every field sits in exactly one of **values shown** / **names only** / **untracked**, so "which values does the trail persist" is answered by opening one file. It guards a silent failure - a new DTO field wired into an update without a tracking call audits as nothing at all - and a second, a field quietly moved into the disclosing bucket. Two tracked fields have no DTO and are not in it: both `role` changes take an enum, and `inviteCode` is rotated by an endpoint with no body.
 
 **What's audited**
@@ -806,7 +816,12 @@ Every FK column is indexed. Additional indexes on:
 | V43 | A notification stops holding prose and foreign keys and starts holding its occurrence: `type` becomes `event`, a `context jsonb NOT NULL` arrives, and `title`, `message`, `created_by`, `task_id` and `group_id` go. Pre-existing rows are **deleted**, not backfilled - they carry no occurrence to recover. Adds the keyset composite `(user_id, date_created DESC, uid DESC)`, which covers `idx_notif_user_id` as a prefix | `notification` |
 | V44 | Creates `push_subscription` — one Web Push address per device, in its own table because `device` is rewritten on every token refresh and every throttled presence stamp. Drops `device.device_token` and its index, the FCM-era column nothing ever wrote; the dev seed re-keys onto `client_device_id`, which is also what keeps its re-run idempotent. The endpoint index is deliberately non-unique | `push_subscription`, `device` |
 
-Next available version: **V44**.
+| V45 | Gives `notification` an `about_recipient` flag, published as `aboutMe` - the dispatcher alone holds both halves of `recipient.memberUid == context.targetMemberUid`, and a notification has to outlive the membership it was compared against. Backfilled from the stored context, and it is what keeps the response naming nobody | `notification` |
+| V46 | Where a day begins: `group.time_zone` (NOT NULL, IANA, no default - added with one so existing rows were valid, then dropped) plus `user_settings.time_zone` and `tz_device_fixed`. The group's zone is what every rule about it answers from; the account's is what a person reads timestamps in | `group`, `user_settings` |
+| V47 | A due date becomes a civil appointment: `task.due_date DATE` + `task.due_time TIME` with a CHECK that a time needs a day, and `task_completion.due_date` becomes the **day** a round was for. Converted on the group's own clock, a time ending in `:59` read as the app's old "no time chosen" marker and becoming a real null. `next_due_date` and the renamed `legacy_due_date` are left behind deliberately, carrying their original values, so the conversion can be checked where real data exists | `task`, `task_completion` |
+| V48 | The same conversion for the third copy V47 missed - `notification.context->'dueDate'`, the jsonb snapshot, whose pre-V47 rows held a moment the new `LocalDate` cannot read and which aborted the whole notification list rather than one row. Same rule, verified to land on the day V47 wrote on the matching round; it raises rather than finishing while any unreadable shape remains | `notification` |
+
+Next available version: **V49**.
 
 ### Dev seed data
 
@@ -1694,7 +1709,7 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 
 **Tested**: business rules, edge cases, security boundaries, error paths. **Not tested**: getters/builders/Lombok, Spring wiring, repository queries (integration work, not yet), and controller serialization beyond authorization - a `@WebMvcTest` slice asserts `@PreAuthorize` wiring and route precedence, not payload shaping, with no DB, the caller injected per request and method security behind a permissive chain (`MethodSecuritySliceConfig`).
 
-**1540 tests across 112 classes.** Scope per class below - open the class for its case list.
+**1549 tests across 113 classes.** Scope per class below - open the class for its case list.
 
 *auth* - `JwtServiceTest` 11 (generation, tampered/expired/wrong-secret, claims incl. the role's `USER` default) · `AuthServiceTest` 14 (register and every login rejection; a wrong password hides an unverified account, OAuth-only answers generically, a factor returns a challenge instead of tokens) · `JwtAuthenticationFilterTest` 6 (a valid token sets the principal from claims with no DB read; anything else passes through anonymously) · `VerificationServiceTest` 8 · `RefreshTokenServiceTest` 14 (hashed storage, rotation keeping the device and delegating the touch, each refusal revoking what it should) · `PasswordResetServiceTest` 7 · `GoogleOAuthServiceTest` 19 (provisioning, linking, and every refusal incl. nonce mismatch; an oversized Google profile clipped to the columns) · `AccountServiceTest` 26 (the six self-service paths, the second factor on all three that need one) · `AccountControllerSecurityTest` 4 · `AccountSecurityTest` 4.
 
@@ -1724,7 +1739,7 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 
 - `AuditTrackedFieldsTest` 11 - every field of every update request DTO sits in exactly one of values-shown, names-only or untracked. A new DTO field wired into an update **without** a tracking call audits as nothing at all, which no behavioural test sees.
 - `LazyFetchContractTest` 14 - every finder feeding a DTO that reads non-id fields declares those paths in its `@EntityGraph`, and the finders that read ids only declare none. A declared path covers everything on the way to it, so `task.group` satisfies a requirement for `task`. A mocked repository never returns a proxy, so no service test can catch a missing path. The audit reads are absent deliberately: they fetch through a specification, which `AuditLogSpecsTest` guards.
-- `StoredDocumentContractTest` 8 - every record stored in a jsonb column tolerates a key it cannot map, and declares no derived accessor Jackson would write as a key of its own. Both by reflection over a registered list, because Hibernate builds its **own** mapper: neither Spring's leniency nor its naming configuration reaches a jsonb column, and the second rule was added after `isEmpty()` was found writing an `"empty"` key into every stored settings document.
+- `StoredDocumentContractTest` 21 - every record stored in a jsonb column tolerates a key it cannot map, declares no derived accessor Jackson would write as a key of its own, round-trips through a mapper built the way Hibernate builds its own, and **matches `stored-document-shapes.json`**, a committed list of its component types. All by reflection over a registered list, because Hibernate builds its **own** mapper: neither Spring's leniency nor its naming configuration reaches a jsonb column, and the second rule was added after `isEmpty()` was found writing an `"empty"` key into every stored settings document. The fourth is the one the other three cannot be: they compare a record to itself, which a component whose type *changed* satisfies perfectly - V48 is what that blind spot cost.
 - `AuthRequestLimitsTest` 7 - every string field on an auth request body has a length bound, by reflection over the package, so a new field cannot slip through unbounded.
 - `PasswordPolicyContractTest` 11 - runs the validator against `password-policy-vectors.json`, the contract shared with the frontend; it fails the moment the two implementations drift.
 - `UploadSecurityTest` 3 / `UploadVisibilityTest` 18 - the resolver refuses a half-built request only a direct call can present, `@PreAuthorize` running before `@Valid`, and an unknown uid without asking about its audience. The fail-closed rule nothing else reaches sits in the visibility component: an attached upload whose target reference is gone is readable by **nobody**.
@@ -1736,7 +1751,7 @@ Tests mirror `src/main/java` under `src/test/java`. No Spring context for unit t
 - `GroupControllerSecurityTest` 34 / `UserControllerSecurityTest` 15 - the only places a parameter object's and a field bound's validation are provable end to end, and that `status=ALL` is not a way past the roster's gate.
 - `UploadServiceTest` 50 - each refusal also asserts the bucket was **never asked**; an unstubbed bucket throws on its own and would let the test pass without the check it names.
 
-Total: **1540 tests** across 112 test classes. Controller authorization is covered by `@WebMvcTest` security slices (no DB; caller injected per-request, method security behind a permissive filter chain — see `MethodSecuritySliceConfig`).
+Total: **1549 tests** across 113 test classes. Controller authorization is covered by `@WebMvcTest` security slices (no DB; caller injected per-request, method security behind a permissive filter chain — see `MethodSecuritySliceConfig`).
 
 ### What's NOT in the codebase yet
 

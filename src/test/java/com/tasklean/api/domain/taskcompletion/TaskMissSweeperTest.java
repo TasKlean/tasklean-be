@@ -14,6 +14,7 @@ import com.tasklean.api.domain.task.RecurrenceSchedule;
 import com.tasklean.api.domain.task.RecurrenceType;
 import com.tasklean.api.domain.task.TaskAssignmentReset;
 import com.tasklean.api.domain.task.Task;
+import com.tasklean.api.domain.task.TaskDue;
 import com.tasklean.api.domain.task.TaskRepository;
 import com.tasklean.api.domain.task.TaskStatus;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,7 +30,8 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -37,7 +39,6 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
@@ -63,39 +64,41 @@ class TaskMissSweeperTest {
     @Mock
     private PlatformTransactionManager transactionManager;
 
+    // Fixed rather than the usual systemUTC spy: a deadline is now a day plus a time of day, so
+    // a clock that ticks would make "earlier today" mean something different in the small hours.
     @Spy
-    private Clock clock = Clock.systemUTC();
+    private Clock clock = Clock.fixed(Instant.parse("2026-11-20T09:00:00Z"), ZoneOffset.UTC);
 
     @Mock
     private TaskNotifications taskNotifications;
 
-    private final RecurrenceSchedule recurrenceSchedule =
-            new RecurrenceSchedule(new GroupClock(clock));
+    private final RecurrenceSchedule recurrenceSchedule = new RecurrenceSchedule();
     private final TaskAssignmentReset assignmentReset =
             new TaskAssignmentReset(mock(TaskNotifications.class));
     private final TaskSweepProperties properties = new TaskSweepProperties();
 
     private TaskMissSweeper sweeper;
 
-    // Built by hand rather than @InjectMocks: the schedule arithmetic and the properties are the
-    // real ones, since mocking them would leave the sweep's own rules untested.
-    // Captured once per test rather than read per call: every fixture here is a deadline relative
-    // to it, and the write-off compares instants, so two readings a microsecond apart would not pair.
-    private LocalDateTime now;
+    // Late enough that today's own round is still ahead of the sweep, so a case about days gone by
+    // writes off exactly those and stops at today.
+    private static final LocalTime LATE_EVENING = LocalTime.of(23, 30);
 
+    // Built by hand rather than @InjectMocks: the schedule arithmetic, the properties and the
+    // deadline rule are the real ones, since mocking them would leave the sweep's own rules
+    // untested.
     @BeforeEach
     void setUp() {
-        now = LocalDateTime.now(clock);
+        GroupClock groupClock = new GroupClock(clock);
         sweeper = new TaskMissSweeper(taskRepository, taskCompletionRepository, recurrenceSchedule,
                 assignmentReset, taskNotifications, auditLogService, properties,
-                new GroupClock(clock), clock, transactionManager);
+                groupClock, new TaskDue(groupClock), clock, transactionManager);
     }
 
     // ------------------------------------------------------------------ what gets written off
 
     @Test
     void sweepMissedRounds_roundPastItsDeadline_isRecordedAsMissed() {
-        LocalDateTime due = now().minusDays(1);
+        LocalDate due = today().minusDays(1);
         workListIs(TASK_UID);
         locked(recurring(due, member(7L)));
 
@@ -112,7 +115,7 @@ class TaskMissSweeperTest {
     @Test
     void sweepMissedRounds_unassignedChore_isAttributedToNobody() {
         workListIs(TASK_UID);
-        locked(recurring(now().minusDays(1), null));
+        locked(recurring(today().minusDays(1), null));
 
         sweeper.sweepMissedRounds();
 
@@ -123,20 +126,20 @@ class TaskMissSweeperTest {
     @Test
     void sweepMissedRounds_always_rollsTheAnchorPastTheMissedRound() {
         workListIs(TASK_UID);
-        Task task = recurring(now().minusDays(1), member(7L));
+        Task task = recurring(today().minusDays(1), member(7L));
         locked(task);
 
         sweeper.sweepMissedRounds();
 
         // Left where it was, the same round would be written off again every run.
-        assertThat(task.getNextDueDate()).isAfterOrEqualTo(now());
+        assertThat(task.getDueDate()).isAfterOrEqualTo(today());
         assertThat(task.getStatus()).isEqualTo(TaskStatus.TODO);
     }
 
     @Test
     void sweepMissedRounds_choreNeglectedForDays_recordsOneRoundEach() {
         workListIs(TASK_UID);
-        locked(recurring(now().minusDays(4), member(7L)));
+        locked(recurring(today().minusDays(4), member(7L)));
 
         sweeper.sweepMissedRounds();
 
@@ -150,7 +153,7 @@ class TaskMissSweeperTest {
     @Test
     void sweepMissedRounds_eachRoundWrittenOff_filesAnEntryOnTheChore() {
         workListIs(TASK_UID);
-        locked(recurring(now().minusDays(4), member(7L)));
+        locked(recurring(today().minusDays(4), member(7L)));
 
         sweeper.sweepMissedRounds();
 
@@ -163,7 +166,7 @@ class TaskMissSweeperTest {
     @Test
     void sweepMissedRounds_entriesForOneChore_eachNameTheirOwnRound() {
         workListIs(TASK_UID);
-        locked(recurring(now().minusDays(3), member(7L)));
+        locked(recurring(today().minusDays(3), member(7L)));
 
         sweeper.sweepMissedRounds();
 
@@ -173,15 +176,15 @@ class TaskMissSweeperTest {
         verify(auditLogService, times(3)).recordEvent(any(), any(), eq(AuditAction.TASK_MISSED),
                 any(), any(), changes.capture());
         assertThat(changes.getAllValues()).flatExtracting(AuditChanges::entries).containsExactly(
-                AuditFieldChange.shown("dueDate", null, now().minusDays(3)),
-                AuditFieldChange.shown("dueDate", null, now().minusDays(2)),
-                AuditFieldChange.shown("dueDate", null, now().minusDays(1)));
+                AuditFieldChange.shown("dueDate", null, today().minusDays(3)),
+                AuditFieldChange.shown("dueDate", null, today().minusDays(2)),
+                AuditFieldChange.shown("dueDate", null, today().minusDays(1)));
     }
 
     @Test
     void sweepMissedRounds_roundAlreadyRecorded_filesNoEntryForIt() {
         workListIs(TASK_UID);
-        locked(recurring(now().minusDays(1), member(7L)));
+        locked(recurring(today().minusDays(1), member(7L)));
         when(taskCompletionRepository.existsByTaskIdTaskAndDueDateAndIsActiveTrue(eq(TASK_ID), any()))
                 .thenReturn(true);
 
@@ -195,21 +198,21 @@ class TaskMissSweeperTest {
     void sweepMissedRounds_choreNeglectedBeyondTheCap_stopsAtItAndLeavesTheRestForLaterRuns() {
         properties.setMaxRoundsPerTask(3);
         workListIs(TASK_UID);
-        Task task = recurring(now().minusDays(10), member(7L));
+        Task task = recurring(today().minusDays(10), member(7L));
         locked(task);
 
         sweeper.sweepMissedRounds();
 
         verify(taskCompletionRepository, times(3)).save(any());
         // Still behind, so the next run picks it up rather than one transaction writing ten rows.
-        assertThat(task.getNextDueDate().toLocalDate()).isBefore(LocalDate.now(ZoneOffset.UTC));
+        assertThat(task.getDueDate()).isBefore(today());
     }
 
     @Test
     void sweepMissedRounds_deadlineEarlierTheSameDay_isRecordedAsMissed() {
-        LocalDateTime due = now().minusHours(2);
+        LocalDate due = today();
         workListIs(TASK_UID);
-        locked(recurring(due, member(7L)));
+        locked(recurring(due, LocalTime.of(6, 0), member(7L)));
 
         sweeper.sweepMissedRounds();
 
@@ -226,7 +229,7 @@ class TaskMissSweeperTest {
     @Test
     void sweepMissedRounds_roundNotYetDue_isLeftAlone() {
         workListIs(TASK_UID);
-        locked(recurring(now().plusHours(1), member(7L)));
+        locked(recurring(today(), LATE_EVENING, member(7L)));
 
         sweeper.sweepMissedRounds();
 
@@ -238,7 +241,7 @@ class TaskMissSweeperTest {
         workListIs(TASK_UID);
         // Ten minutes past a half-hour grace: the deadline has gone by, but the write-off waits,
         // which is what keeps the due-now push and the missed push out of the same sweep.
-        locked(recurring(now().minusMinutes(10), member(7L)));
+        locked(recurring(today(), LocalTime.of(8, 50), member(7L)));
 
         sweeper.sweepMissedRounds();
 
@@ -249,7 +252,7 @@ class TaskMissSweeperTest {
     void sweepMissedRounds_grace_keepsARoundRecordableThatMuchLonger() {
         properties.setGrace(Duration.ofDays(2));
         workListIs(TASK_UID);
-        locked(recurring(now().minusDays(1), member(7L)));
+        locked(recurring(today().minusDays(1), member(7L)));
 
         sweeper.sweepMissedRounds();
 
@@ -260,7 +263,7 @@ class TaskMissSweeperTest {
     void sweepMissedRounds_choreRecordedBetweenTheWorkListAndTheLock_writesNothing() {
         workListIs(TASK_UID);
         // Somebody completed it, so the anchor has already moved into the future.
-        locked(recurring(now().plusDays(6), member(7L)));
+        locked(recurring(today().plusDays(6), member(7L)));
 
         sweeper.sweepMissedRounds();
 
@@ -270,7 +273,7 @@ class TaskMissSweeperTest {
     @Test
     void sweepMissedRounds_anchorSittingOnARoundAlreadyRecorded_stepsPastItWithoutWriting() {
         workListIs(TASK_UID);
-        Task task = recurring(now().minusDays(1), member(7L));
+        Task task = recurring(today().minusDays(1), member(7L));
         locked(task);
         when(taskCompletionRepository.existsByTaskIdTaskAndDueDateAndIsActiveTrue(eq(TASK_ID), any()))
                 .thenReturn(true);
@@ -279,7 +282,7 @@ class TaskMissSweeperTest {
 
         // Writing anyway would breach uq_tc_task_due and cost the whole chore's sweep.
         verify(taskCompletionRepository, never()).save(any());
-        assertThat(task.getNextDueDate()).isAfterOrEqualTo(now());
+        assertThat(task.getDueDate()).isAfterOrEqualTo(today());
     }
 
     @Test
@@ -306,7 +309,7 @@ class TaskMissSweeperTest {
         when(taskRepository.findUidsWithRoundPast(any(), any(), any(), any()))
                 .thenReturn(List.of("tsk-bad", TASK_UID));
         when(taskRepository.findForUpdateByUid("tsk-bad")).thenThrow(new IllegalStateException("boom"));
-        locked(recurring(now().minusDays(1), member(7L)));
+        locked(recurring(today().minusDays(1), member(7L)));
         transactionsRunInline();
 
         sweeper.sweepMissedRounds();
@@ -319,7 +322,7 @@ class TaskMissSweeperTest {
 
     @Test
     void sweepMissedRounds_weeklyRoundWhoseSuccessorIsNotDueYet_isWrittenOffButKeepsTheAnchor() {
-        LocalDateTime due = now().minusDays(1);
+        LocalDate due = today().minusDays(1);
         workListIs(TASK_UID);
         Task task = onCadence(RecurrenceType.WEEKLY, due, member(7L));
         locked(task);
@@ -329,37 +332,37 @@ class TaskMissSweeperTest {
         assertThat(savedCompletion().getOutcome()).isEqualTo(TaskOutcome.MISSED);
         // Parked, so the round is still what a completion lands on: rolling to next week would
         // make the chore "not due yet" for six days and lose the work of whoever does it late.
-        assertThat(task.getNextDueDate()).isEqualTo(due);
+        assertThat(task.getDueDate()).isEqualTo(due);
     }
 
     @Test
     void sweepMissedRounds_weeklyRoundWhoseSuccessorHasArrived_rollsOnAtLast() {
         workListIs(TASK_UID);
-        Task task = onCadence(RecurrenceType.WEEKLY, now().minusDays(7), member(7L));
+        Task task = onCadence(RecurrenceType.WEEKLY, today().minusDays(7), member(7L));
         locked(task);
 
         sweeper.sweepMissedRounds();
 
-        assertThat(task.getNextDueDate()).isEqualTo(now());
+        assertThat(task.getDueDate()).isEqualTo(today());
     }
 
     @Test
     void sweepMissedRounds_oneOff_isWrittenOffAndStaysRecordableForGood() {
         workListIs(TASK_UID);
-        Task task = onCadence(null, now().minusDays(30), member(7L));
+        Task task = onCadence(null, today().minusDays(30), member(7L));
         locked(task);
 
         sweeper.sweepMissedRounds();
 
         // It has one round and no next, so the anchor never moves and the chore can still be done.
         assertThat(savedCompletion().getOutcome()).isEqualTo(TaskOutcome.MISSED);
-        assertThat(task.getNextDueDate()).isEqualTo(now().minusDays(30));
+        assertThat(task.getDueDate()).isEqualTo(today().minusDays(30));
     }
 
     @Test
     void sweepMissedRounds_customRecurrence_isWrittenOffWithoutAskingForANextRound() {
         workListIs(TASK_UID);
-        Task task = onCadence(RecurrenceType.CUSTOM, now().minusDays(1), member(7L));
+        Task task = onCadence(RecurrenceType.CUSTOM, today().minusDays(1), member(7L));
         locked(task);
 
         sweeper.sweepMissedRounds();
@@ -367,7 +370,7 @@ class TaskMissSweeperTest {
         // RecurrenceSchedule refuses CUSTOM, so asking it for a next round would throw and cost
         // this chore its sweep on every run for ever.
         assertThat(savedCompletion().getOutcome()).isEqualTo(TaskOutcome.MISSED);
-        assertThat(task.getNextDueDate()).isEqualTo(now().minusDays(1));
+        assertThat(task.getDueDate()).isEqualTo(today().minusDays(1));
     }
 
     // ------------------------------------------------------------------ fixtures
@@ -387,17 +390,27 @@ class TaskMissSweeperTest {
         when(taskRepository.findForUpdateByUid(TASK_UID)).thenReturn(Optional.of(task));
     }
 
-    private Task recurring(LocalDateTime nextDue, GroupMember assignee) {
-        return onCadence(RecurrenceType.DAILY, nextDue, assignee);
+    private Task recurring(LocalDate due, GroupMember assignee) {
+        return recurring(due, LATE_EVENING, assignee);
     }
 
-    private Task onCadence(RecurrenceType type, LocalDateTime nextDue, GroupMember assignee) {
+    private Task recurring(LocalDate due, LocalTime time, GroupMember assignee) {
+        return onCadence(RecurrenceType.DAILY, due, time, assignee);
+    }
+
+    private Task onCadence(RecurrenceType type, LocalDate due, GroupMember assignee) {
+        return onCadence(type, due, LATE_EVENING, assignee);
+    }
+
+    private Task onCadence(RecurrenceType type, LocalDate due, LocalTime time,
+                           GroupMember assignee) {
         return Task.builder()
                 .idTask(TASK_ID).uid(TASK_UID).name("Bins")
                 .status(TaskStatus.TODO)
                 .isActive(true)
                 .recurrenceType(type)
-                .nextDueDate(nextDue)
+                .dueDate(due)
+                .dueTime(time)
                 .assignedTo(assignee)
                 .group(Group.builder().idGroup(1L).uid("grp-1").timeZone("UTC").build())
                 .build();
@@ -407,13 +420,13 @@ class TaskMissSweeperTest {
         return GroupMember.builder().idGroupMember(id).uid("gm-" + id).build();
     }
 
-    private LocalDateTime now() {
-        return now;
+    private LocalDate today() {
+        return LocalDate.now(clock);
     }
 
     @Test
     void sweepMissedRounds_choreWithAnOwner_attributesTheMissBeforeHandingItBack() {
-        LocalDateTime due = now().minusDays(1);
+        LocalDate due = today().minusDays(1);
         Task task = recurring(due, member(7L));
         task.setDefaultAssignee(member(9L));
         workListIs(TASK_UID);
@@ -429,7 +442,7 @@ class TaskMissSweeperTest {
 
     @Test
     void sweepMissedRounds_unownedChore_leavesTheMissedRoundOpenToAnybody() {
-        LocalDateTime due = now().minusDays(1);
+        LocalDate due = today().minusDays(1);
         Task task = recurring(due, member(7L));
         workListIs(TASK_UID);
         locked(task);

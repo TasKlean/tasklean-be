@@ -11,7 +11,6 @@ import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditLogService;
 import com.tasklean.api.domain.upload.PhotoUrls;
 import com.tasklean.api.domain.upload.UploadService;
-import com.tasklean.api.domain.group.Group;
 import com.tasklean.api.domain.group.GroupClock;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
@@ -200,7 +199,7 @@ public class TaskCompletionService {
         // Put the schedule back to the instance being taken back. A one-off was closed by the
         // completion, so undoing it reopens the chore rather than leaving a done task with no
         // completion behind it.
-        task.setNextDueDate(completion.getDueDate());
+        task.setDueDate(completion.getDueDate());
         task.setStatus(TaskStatus.TODO);
         // Undo restores the schedule, not the assignment. The record cannot tell a round that was
         // somebody's from one they picked up, so a repeating chore goes back to its owner.
@@ -218,8 +217,7 @@ public class TaskCompletionService {
             auditHandedBack(saved, idOf(doer));
         }
         taskNotifications.roundUndone(completion, memberOf(saved, callerUserId));
-        return TaskCompletionResponse.withTaskState(completion, saved.getStatus(),
-                saved.getNextDueDate(), photoUrlFor(completion));
+        return TaskCompletionResponse.withTaskState(completion, saved, photoUrlFor(completion));
     }
 
     private TaskCompletionResponse recordRound(String taskUid, TaskOutcome outcome, String note,
@@ -233,7 +231,7 @@ public class TaskCompletionService {
         requireCallersOwnChore(assignee, caller);
         requirePhotoProof(task, outcome, photoUid);
 
-        LocalDateTime dueDate = task.getNextDueDate();
+        LocalDate dueDate = task.getDueDate();
         requireRecordable(task, outcome, dueDate);
         // A round written off as missed is still the caller's to do, so its row is reused rather
         // than refused - uq_tc_task_due allows one live row per round, and the work really did
@@ -307,8 +305,7 @@ public class TaskCompletionService {
         } else {
             taskNotifications.roundSkipped(completion, caller);
         }
-        return TaskCompletionResponse.withTaskState(completion, saved.getStatus(),
-                saved.getNextDueDate(), photoUrlFor(completion));
+        return TaskCompletionResponse.withTaskState(completion, saved, photoUrlFor(completion));
     }
 
     // The household comes off the chore the round belongs to: the read is already authorized for
@@ -370,15 +367,14 @@ public class TaskCompletionService {
      * future, and the round it recorded is then the newest entry and not yet passed, so a second
      * request has nothing left it may record.
      *
-     * <p>Compared by date rather than by instant, and in the <em>group's</em> zone. A chore is
-     * there to be done on its day, so one due at 15:00 must be tickable that morning; and the day
-     * it falls on is the group's, not the server's, or a household east of UTC cannot record its
-     * own chore until the afternoon and one west of UTC can record tomorrow's today.
+     * <p>Compared by date, and against the <em>group's</em> today. A chore is there to be done on
+     * its day, so one due at 15:00 must be tickable that morning; and what day it is where the
+     * group is settles it, or a household east of UTC cannot record its own chore until the
+     * afternoon and one west of UTC can record tomorrow's today.
      */
-    private void requireRecordable(Task task, TaskOutcome outcome, LocalDateTime dueDate) {
-        Group group = task.getGroup();
-        LocalDate today = groupClock.today(group);
-        if (dueDate == null || !groupClock.dayOf(group, dueDate).isAfter(today)) {
+    private void requireRecordable(Task task, TaskOutcome outcome, LocalDate dueDate) {
+        LocalDate today = groupClock.today(task.getGroup());
+        if (dueDate == null || !dueDate.isAfter(today)) {
             return;
         }
         if (outcome != TaskOutcome.DONE) {
@@ -391,7 +387,7 @@ public class TaskCompletionService {
         // the lock, so the round a concurrent caller recorded is one this one can see.
         boolean alreadyAhead = taskCompletionRepository.findLatestByTask(task.getIdTask())
                 .map(TaskCompletion::getDueDate)
-                .map(round -> !groupClock.dayOf(group, round).isBefore(today))
+                .map(round -> !round.isBefore(today))
                 .orElse(false);
         if (alreadyAhead) {
             throw new BusinessRuleException("This chore has already been done ahead of schedule",
@@ -401,7 +397,7 @@ public class TaskCompletionService {
 
     // Which round the entry is about: the date it was recorded cannot say, a chore being recordable
     // early, late or in a batch. Null for a one-off - an empty set would write no entry at all.
-    private AuditChanges roundOf(LocalDateTime dueDate) {
+    private AuditChanges roundOf(LocalDate dueDate) {
         return dueDate != null ? AuditChanges.create().value("dueDate", dueDate) : null;
     }
 
@@ -411,14 +407,14 @@ public class TaskCompletionService {
 
     // A recurring chore comes round again; a one-off is finished. The roll counts periods from the
     // due date rather than from now, so a weekly Monday chore done on Thursday is next due Monday.
-    private void advanceSchedule(Task task, LocalDateTime dueDate) {
+    private void advanceSchedule(Task task, LocalDate dueDate) {
         if (task.getRecurrenceType() == null) {
             task.setStatus(TaskStatus.COMPLETED);
             task.setDateCompleted(LocalDateTime.now(clock));
             return;
         }
-        task.setNextDueDate(recurrenceSchedule.rollForward(task.getRecurrenceType(),
-                task.getRecurrencePattern(), dueDate, LocalDateTime.now(clock), task.getGroup()));
+        task.setDueDate(recurrenceSchedule.rollForward(task.getRecurrenceType(),
+                task.getRecurrencePattern(), dueDate, groupClock.today(task.getGroup())));
         task.setStatus(TaskStatus.TODO);
     }
 

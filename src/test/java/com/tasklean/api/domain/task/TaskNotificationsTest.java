@@ -15,7 +15,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
@@ -35,7 +35,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @ExtendWith(MockitoExtension.class)
 class TaskNotificationsTest {
 
-    private static final LocalDateTime DUE = LocalDateTime.of(2026, 3, 4, 9, 0);
+    private static final LocalDate DUE = LocalDate.of(2026, 3, 4);
 
     @Mock
     private NotificationHandoff notificationHandoff;
@@ -178,13 +178,14 @@ class TaskNotificationsTest {
 
     @Test
     void updated_aFieldThatMatters_tellsThePeopleWithAClaim() {
-        taskNotifications.updated(task(), member(1L), List.of("nextDueDate", "description"));
+        taskNotifications.updated(task(), member(1L),
+                List.of("dueDate", "dueTime", "description"));
 
         // Only the fields worth telling travel, so a client cannot render "Bob changed the
         // description" from an event raised because the due date moved.
         verify(notificationHandoff).raiseGroupNotification(eq(NotificationEvent.TASK_UPDATED),
                 any());
-        assertThat(captured().changedFields()).containsExactly("nextDueDate");
+        assertThat(captured().changedFields()).containsExactly("dueDate", "dueTime");
     }
 
     @Test
@@ -243,7 +244,7 @@ class TaskNotificationsTest {
         return task;
     }
 
-    private TaskCompletion round(LocalDateTime due) {
+    private TaskCompletion round(LocalDate due) {
         return TaskCompletion.builder().uid("tc-1").task(task()).dueDate(due)
                 .attributedTo(member(1L)).build();
     }

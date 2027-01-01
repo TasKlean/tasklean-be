@@ -252,12 +252,17 @@ public class GroupService {
                 .setVisible("timeZone", group::getTimeZone, group::setTimeZone,
                         request.getTimeZone());
         Group saved = groupRepository.save(group);
-        if (Boolean.TRUE.equals(request.getKeepTaskTimes())
-                && !previousZone.equals(saved.getTimeZone())) {
-            taskTimeZoneShift.keepTimesOfDay(saved, previousZone);
+        if (!previousZone.equals(saved.getTimeZone())) {
+            boolean keepTimes = Boolean.TRUE.equals(request.getKeepTaskTimes());
+            // Keeping the times of day needs no work at all: a due date is stored as the day and
+            // time somebody typed, so it already reads the same on the new zone. Keeping the
+            // moments is what costs a rewrite, and is what an absent flag asks for.
+            if (!keepTimes) {
+                taskTimeZoneShift.keepMoments(saved, previousZone);
+            }
             // The instruction, not a count: a request field and a flag, which is what the trail
             // keeps values for. Without it nothing afterwards can say why a task's time moved.
-            changes.value("keepTaskTimes", true);
+            changes.value("keepTaskTimes", keepTimes);
         }
         auditLogService.recordEvent(AuditEntityType.GROUP, saved.getIdGroup(), AuditAction.UPDATE,
                 auditMessage(saved.getName(), "updated"), saved, changes);

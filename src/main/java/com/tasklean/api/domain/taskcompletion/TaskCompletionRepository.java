@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -115,16 +116,15 @@ public interface TaskCompletionRepository extends JpaRepository<TaskCompletion, 
     Optional<TaskCompletion> findLatestByTask(Long taskId);
 
     /**
-     * Whether a task already has an active instance recorded for a due date. Reachable when the
-     * anchor is moved back onto a round that was already recorded - an admin editing
-     * {@code nextDueDate} is the way that happens - and this read is what turns the unique index's
-     * 500 into a 409.
+     * Whether a task already has an active instance recorded for a day. Reachable when the anchor
+     * is moved back onto a round that was already recorded - an admin editing {@code dueDate} is
+     * the way that happens - and this read is what turns the unique index's 500 into a 409.
      *
      * @param taskId  the task
-     * @param dueDate the instance's due date
+     * @param dueDate the day the instance was for
      * @return {@code true} if that instance is already recorded
      */
-    boolean existsByTaskIdTaskAndDueDateAndIsActiveTrue(Long taskId, LocalDateTime dueDate);
+    boolean existsByTaskIdTaskAndDueDateAndIsActiveTrue(Long taskId, LocalDate dueDate);
 
     /**
      * The one live row for a round, whatever became of it. A round written off as missed is still
@@ -134,17 +134,17 @@ public interface TaskCompletionRepository extends JpaRepository<TaskCompletion, 
      * @param dueDate which round
      * @return that round's row, or empty if nothing has been recorded against it
      */
-    Optional<TaskCompletion> findByTaskIdTaskAndDueDateAndIsActiveTrue(Long taskId, LocalDateTime dueDate);
+    Optional<TaskCompletion> findByTaskIdTaskAndDueDateAndIsActiveTrue(Long taskId, LocalDate dueDate);
 
     /**
-     * The live rounds of these chores that sit on any of these due moments. A time zone correction
-     * asks it once for both halves of its job: a row on a chore's <em>current</em> anchor is the
-     * round that has to move with it, and a row on where that anchor is <em>going</em> means the
-     * destination is taken. The pairing is done by the caller, so a row matching one chore's moment
-     * under another chore is simply ignored.
+     * The live rounds of these tasks that sit on any of these days. A time zone correction asks it
+     * once for both halves of its job: a row on a task's <em>current</em> anchor is the round that
+     * has to move with it, and a row on where that anchor is <em>going</em> means the destination is
+     * taken. The pairing is done by the caller, so a row matching one task's day under another task
+     * is simply ignored.
      *
-     * @param taskIds  the chores to look at
-     * @param dueDates the moments of interest - the current anchors and the ones they move to
+     * @param taskIds  the tasks to look at
+     * @param dueDates the days of interest - the current anchors and the ones they move to
      * @return the matching live rounds
      */
     @Query("""
@@ -153,7 +153,7 @@ public interface TaskCompletionRepository extends JpaRepository<TaskCompletion, 
               and tc.dueDate in :dueDates
               and tc.isActive = true
             """)
-    List<TaskCompletion> findActiveRoundsAt(Collection<Long> taskIds, Collection<LocalDateTime> dueDates);
+    List<TaskCompletion> findActiveRoundsAt(Collection<Long> taskIds, Collection<LocalDate> dueDates);
     /**
      * Minutes and rounds each member completed in a household over a window, for the share.
      *

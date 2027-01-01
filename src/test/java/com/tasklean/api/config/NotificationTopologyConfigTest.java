@@ -16,7 +16,8 @@ import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.support.converter.MessageConverter;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
@@ -143,7 +144,9 @@ class NotificationTopologyConfigTest {
                 NotificationContext.builder()
                         .groupUid("grp-1").groupName("Flat")
                         .taskUid("tsk-1").taskName("Bins")
-                        .dueDate(LocalDateTime.of(2026, 3, 1, 18, 30))
+                        .dueDate(LocalDate.of(2026, 3, 1))
+                        .dueTime(LocalTime.of(18, 30))
+                        .dueZone("Europe/Ljubljana")
                         .stakeMemberUids(Set.of("gm-1"))
                         .build());
 

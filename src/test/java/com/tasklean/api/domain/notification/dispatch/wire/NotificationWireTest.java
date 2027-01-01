@@ -16,7 +16,8 @@ import com.tasklean.api.domain.task.RecurrenceType;
 import com.tasklean.api.domain.usersettings.AppLocale;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Base64;
 import java.util.Set;
 
@@ -113,7 +114,9 @@ class NotificationWireTest {
         // one writes a date and then cannot read it back, once it is already on a queue.
         NotificationMessage message = NotificationMessage.of(NotificationEvent.TASK_DUE_SOON,
                 NotificationContext.builder().groupUid("grp-1").taskUid("tsk-1")
-                        .dueDate(LocalDateTime.of(2026, 3, 1, 18, 30))
+                        .dueDate(LocalDate.of(2026, 3, 1))
+                        .dueTime(LocalTime.of(18, 30))
+                        .dueZone("Europe/Ljubljana")
                         .recurrenceType(RecurrenceType.WEEKLY)
                         .stakeMemberUids(Set.of("gm-1")).build());
 

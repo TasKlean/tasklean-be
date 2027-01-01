@@ -41,7 +41,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Set;
 import java.time.Clock;
 import java.time.ZoneId;
@@ -262,7 +263,9 @@ class NotificationDispatcherTest {
                 .groupUid("grp-1").groupName("Apartment 4B")
                 .taskUid("tsk-1").taskName("Clean")
                 .stakeMemberUids(Set.of(stakeUid))
-                .dueDate(LocalDateTime.parse("2026-12-30T19:00:00"))
+                .dueDate(LocalDate.parse("2026-12-30"))
+                .dueTime(LocalTime.of(19, 0))
+                .dueZone("Europe/Ljubljana")
                 .build();
     }
 
@@ -550,14 +553,14 @@ class NotificationDispatcherTest {
         // it is handed the reading; a browser converts for itself and would convert twice.
         ArgumentCaptor<PushMessage> handed = ArgumentCaptor.captor();
         verify(channelHandoff).handOff(handed.capture());
-        assertThat(handed.getValue().context().dueDate())
-                .isEqualTo(LocalDateTime.parse("2026-12-30T14:00:00"));
+        assertThat(handed.getValue().context().dueTime()).isEqualTo(LocalTime.of(13, 0));
+        assertThat(handed.getValue().context().dueZone()).isEqualTo("America/New_York");
         assertThat(handed.getValue().recipient().timeZone()).isEqualTo("America/New_York");
 
         ArgumentCaptor<NotificationContext> recorded = ArgumentCaptor.captor();
         verify(notificationRecorder).recordGroupEvent(anyList(), any(), recorded.capture());
-        assertThat(recorded.getValue().dueDate())
-                .isEqualTo(LocalDateTime.parse("2026-12-30T19:00:00"));
+        assertThat(recorded.getValue().dueTime()).isEqualTo(LocalTime.of(19, 0));
+        assertThat(recorded.getValue().dueZone()).isEqualTo("Europe/Ljubljana");
     }
 
     // --- account notices: one recipient, no settings, email only ---

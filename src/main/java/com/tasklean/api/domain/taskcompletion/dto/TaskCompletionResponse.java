@@ -1,5 +1,6 @@
 package com.tasklean.api.domain.taskcompletion.dto;
 
+import com.tasklean.api.domain.task.Task;
 import com.tasklean.api.domain.task.TaskStatus;
 import com.tasklean.api.domain.taskcompletion.TaskCompletion;
 import com.tasklean.api.domain.taskcompletion.TaskOutcome;
@@ -10,7 +11,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 
 @Getter
 @Setter
@@ -20,7 +23,7 @@ import java.time.LocalDateTime;
 public class TaskCompletionResponse {
 
     private String uid;
-    private LocalDateTime dueDate;
+    private LocalDate dueDate;
     private TaskOutcome outcome;
     private String completionPhotoUid;
 
@@ -45,7 +48,8 @@ public class TaskCompletionResponse {
      * so a client need not re-read the task to redraw the card it just acted on.
      */
     private TaskStatus taskStatus;
-    private LocalDateTime taskNextDueDate;
+    private LocalDate taskDueDate;
+    private LocalTime taskDueTime;
 
     /**
      * Maps one round.
@@ -62,15 +66,17 @@ public class TaskCompletionResponse {
      * The instance plus the state its task was left in - the answer to completing or skipping.
      *
      * @param completion     the instance just recorded
-     * @param status         the task's status after it
-     * @param nextDue        the task's next due date after it, or {@code null} if it has none
+     * @param task           the task as this round left it
      * @param photoSignedUrl a read URL for its proof picture, or {@code null} for none
      * @return the response
      */
-    public static TaskCompletionResponse withTaskState(TaskCompletion completion, TaskStatus status,
-                                                       LocalDateTime nextDue, String photoSignedUrl) {
+    public static TaskCompletionResponse withTaskState(TaskCompletion completion, Task task,
+                                                      String photoSignedUrl) {
         return base(completion, photoSignedUrl)
-                .taskStatus(status).taskNextDueDate(nextDue).build();
+                .taskStatus(task.getStatus())
+                .taskDueDate(task.getDueDate())
+                .taskDueTime(task.getDueTime())
+                .build();
     }
 
     private static TaskCompletionResponseBuilder base(TaskCompletion completion,

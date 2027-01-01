@@ -10,7 +10,7 @@ import java.util.Set;
  */
 public enum TaskStatus {
 
-    // Waiting to be done. Overdue is not a status of its own: it is next_due_date against now.
+    // Waiting to be done. Overdue is not a status of its own: it is the due date against now.
     TODO,
 
     // Started but not finished. Kept for the column's CHECK constraint, deliberately unexposed -

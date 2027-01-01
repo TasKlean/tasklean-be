@@ -10,7 +10,6 @@ import com.tasklean.api.domain.auditlog.AuditChanges;
 import com.tasklean.api.domain.auditlog.AuditEntityType;
 import com.tasklean.api.domain.auditlog.AuditFieldChange;
 import com.tasklean.api.domain.auditlog.AuditLogService;
-import com.tasklean.api.domain.notification.dispatch.NotificationHandoff;
 import com.tasklean.api.domain.category.Category;
 import com.tasklean.api.domain.category.CategoryRepository;
 import com.tasklean.api.domain.group.GroupClock;
@@ -51,8 +50,8 @@ import org.springframework.security.access.AccessDeniedException;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -89,8 +88,7 @@ class TaskServiceTest {
     private TaskBoardFilter taskBoardFilter;
     // The real one: the anchor it derives is part of what these tests are checking.
     @Spy
-    private RecurrenceSchedule recurrenceSchedule =
-            new RecurrenceSchedule(new GroupClock(Clock.systemUTC()));
+    private RecurrenceSchedule recurrenceSchedule = new RecurrenceSchedule();
     // Real too, so a refused due date is proven at the service rather than at a mock.
     @Spy
     private DueDateRule dueDateRule = new DueDateRule(new GroupClock(Clock.systemUTC()));
@@ -105,6 +103,10 @@ class TaskServiceTest {
     private PhotoUrls photoUrls;
     @Spy
     private Clock clock = Clock.systemUTC();
+    // The service reads the group's calendar rather than the server's, so this is what it
+    // asks for the time now.
+    @Spy
+    private GroupClock groupClock = new GroupClock(Clock.systemUTC());
     @InjectMocks
     private TaskService taskService;
 
@@ -286,7 +288,7 @@ class TaskServiceTest {
     void getBoard_pastDueAndStillOpen_readsAsOverdue() {
         householdExists();
         Task late = task();
-        late.setNextDueDate(LocalDateTime.now(ZoneOffset.UTC).minusDays(1));
+        late.setDueDate(LocalDate.now(ZoneOffset.UTC).minusDays(1));
 
         assertThat(board(late).getItems().getFirst().getOverdue()).isTrue();
     }
@@ -295,7 +297,7 @@ class TaskServiceTest {
     void getBoard_pastDueButAlreadyDone_doesNotReadAsOverdue() {
         householdExists();
         Task done = task();
-        done.setNextDueDate(LocalDateTime.now(ZoneOffset.UTC).minusDays(1));
+        done.setDueDate(LocalDate.now(ZoneOffset.UTC).minusDays(1));
         done.setStatus(TaskStatus.COMPLETED);
 
         // A chore completed late is history, not an outstanding job.
@@ -454,8 +456,8 @@ class TaskServiceTest {
         r.setRecurrenceType(RecurrenceType.MONTHLY);
         // Relative to today: a literal date would start failing the due-date rule the day it
         // slipped into the past.
-        OffsetDateTime due = OffsetDateTime.now(ZoneOffset.UTC).plusDays(4);
-        r.setNextDueDate(due);
+        LocalDate due = LocalDate.now(ZoneOffset.UTC).plusDays(4);
+        r.setDueDate(due);
 
         taskService.createTask(r, CALLER_USER_ID);
 
@@ -469,7 +471,7 @@ class TaskServiceTest {
         savesWhatItIsGiven();
         TaskCreateRequest r = createRequest();
         r.setRecurrenceType(RecurrenceType.DAILY);
-        r.setNextDueDate(OffsetDateTime.now(ZoneOffset.UTC).plusDays(1));
+        r.setDueDate(LocalDate.now(ZoneOffset.UTC).plusDays(1));
 
         taskService.createTask(r, CALLER_USER_ID);
 
@@ -481,7 +483,7 @@ class TaskServiceTest {
     void createTask_dueDateAlreadyGoneBy_isRefused() {
         callerIsAMember();
         TaskCreateRequest r = createRequest();
-        r.setNextDueDate(OffsetDateTime.now(ZoneOffset.UTC).minusDays(1));
+        r.setDueDate(LocalDate.now(ZoneOffset.UTC).minusDays(1));
 
         assertThatThrownBy(() -> taskService.createTask(r, CALLER_USER_ID))
                 .isInstanceOf(InvalidRequestException.class)
@@ -499,7 +501,7 @@ class TaskServiceTest {
         savesWhatItIsGiven();
         TaskUpdateRequest r = updateRequest();
         r.setRecurrenceType(RecurrenceType.WEEKLY);
-        r.setNextDueDate(OffsetDateTime.now(ZoneOffset.UTC).plusDays(5));
+        r.setDueDate(LocalDate.now(ZoneOffset.UTC).plusDays(5));
 
         taskService.updateTask("tsk-1", r, CALLER_USER_ID);
 
@@ -533,7 +535,7 @@ class TaskServiceTest {
     void updateTask_dueDateMovedIntoThePast_isRefused() {
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task()));
         TaskUpdateRequest r = updateRequest();
-        r.setNextDueDate(OffsetDateTime.now(ZoneOffset.UTC).minusDays(1));
+        r.setDueDate(LocalDate.now(ZoneOffset.UTC).minusDays(1));
 
         assertThatThrownBy(() -> taskService.updateTask("tsk-1", r, CALLER_USER_ID))
                 .isInstanceOf(InvalidRequestException.class);
@@ -544,12 +546,12 @@ class TaskServiceTest {
     @Test
     void updateTask_anOverdueChoreKeepingItsDueDate_isAllowed() {
         Task overdue = task();
-        overdue.setNextDueDate(LocalDateTime.now(ZoneOffset.UTC).minusDays(3));
+        overdue.setDueDate(LocalDate.now(ZoneOffset.UTC).minusDays(3));
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(overdue));
         savesWhatItIsGiven();
         TaskUpdateRequest r = updateRequest();
         r.setName("Scrub");
-        r.setNextDueDate(overdue.getNextDueDate().atOffset(ZoneOffset.UTC));
+        r.setDueDate(overdue.getDueDate());
 
         taskService.updateTask("tsk-1", r, CALLER_USER_ID);
 
@@ -575,7 +577,7 @@ class TaskServiceTest {
 
         taskService.createTask(createRequest(), CALLER_USER_ID);
 
-        assertThat(savedTask().getNextDueDate()).isNull();
+        assertThat(savedTask().getDueDate()).isNull();
     }
 
     @Test
@@ -593,16 +595,20 @@ class TaskServiceTest {
     }
 
     @Test
-    void createTask_dueDate_isStoredAsUtc() {
+    void createTask_dueDate_isStoredAsSent() {
         callerIsAMember();
         savesWhatItIsGiven();
         TaskCreateRequest r = createRequest();
         LocalDate day = LocalDate.now(ZoneOffset.UTC).plusDays(2);
-        r.setNextDueDate(day.atTime(9, 0).atOffset(ZoneOffset.ofHours(2)));
+        r.setDueDate(day);
+        r.setDueTime(LocalTime.of(9, 0));
 
         taskService.createTask(r, CALLER_USER_ID);
 
-        assertThat(savedTask().getNextDueDate()).isEqualTo(day.atTime(7, 0));
+        // The day and time somebody picked, with nothing between them and the stored value: they
+        // are written on the group's clock, so there is no offset left to convert.
+        assertThat(savedTask().getDueDate()).isEqualTo(day);
+        assertThat(savedTask().getDueTime()).isEqualTo(LocalTime.of(9, 0));
     }
 
     @Test
@@ -745,7 +751,8 @@ class TaskServiceTest {
         r.setDescription("the floor");
         r.setPriority(TaskPriority.HIGH);
         r.setRecurrenceType(RecurrenceType.WEEKLY);
-        r.setNextDueDate(OffsetDateTime.now(ZoneOffset.UTC).plusDays(3));
+        r.setDueDate(LocalDate.now(ZoneOffset.UTC).plusDays(3));
+        r.setDueTime(LocalTime.of(18, 0));
         r.setRequiresPhotoProof(true);
         r.setEstimatedTimeMinutes(20);
         r.setAssignedToUid("gm-6");
@@ -766,7 +773,7 @@ class TaskServiceTest {
         // author and the status are absent because an edit cannot touch any of them, and the
         // recurrence pattern because it is re-derived rather than tracked.
         assertThat(capturedChanges().fields()).containsExactly(
-                "name", "description", "priority", "recurrenceType", "nextDueDate",
+                "name", "description", "priority", "recurrenceType", "dueDate", "dueTime",
                 "requiresPhotoProof", "estimatedTimeMinutes", "assignedToUid",
                 "defaultAssigneeUid", "categoryUid", "tagNames");
     }
@@ -819,8 +826,8 @@ class TaskServiceTest {
     void updateTask_recurrenceChanged_reDerivesTheAnchor() {
         TaskUpdateRequest r = updateRequest();
         r.setRecurrenceType(RecurrenceType.MONTHLY);
-        OffsetDateTime due = OffsetDateTime.now(ZoneOffset.UTC).plusDays(10);
-        r.setNextDueDate(due);
+        LocalDate due = LocalDate.now(ZoneOffset.UTC).plusDays(10);
+        r.setDueDate(due);
         when(taskRepository.findByUidAndIsActiveTrue("tsk-1")).thenReturn(Optional.of(task()));
         savesWhatItIsGiven();
 

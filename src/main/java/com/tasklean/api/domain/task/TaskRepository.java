@@ -9,7 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -96,8 +96,8 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
     List<Task> findOpenAssignedTo(Long membershipId, Collection<TaskStatus> statuses);
 
     /**
-     * The live tasks in a household that are still waiting and carry a due moment - what a time
-     * zone correction has to convert. Finished and archived ones are left out: their due date is a
+     * The live tasks in a household that are still waiting and carry a due date - what a time zone
+     * correction has to convert. Finished and archived ones are left out: their due date is a
      * record of when they were due, not a deadline anyone is still working to.
      *
      * @param groupId  the group's internal id
@@ -109,7 +109,7 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
             from Task t
             where t.group.idGroup = :groupId
               and t.isActive = true and t.status in :statuses
-              and t.nextDueDate is not null
+              and t.dueDate is not null
             """)
     List<Task> findDatedOpenInGroup(Long groupId, Collection<TaskStatus> statuses);
 
@@ -141,7 +141,15 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
      * <p>Returns uids rather than rows because each one is then loaded and locked in its own
      * transaction; holding a lock across the whole batch would block the members doing the chores.
      *
-     * @param cutoff  the first instant that is not yet written off
+     * <p>A due date is a day on its own group's calendar, and this one query serves every group at
+     * once, so it widens rather than converts: zones run from UTC-12 to UTC+14, so a task past
+     * anywhere is due no later than the day after the server's. Whether each one really is past is
+     * then settled per task, where the group is already loaded. The extras cannot crowd the batch
+     * out - candidates come oldest first, so a round genuinely past always sorts ahead of one that
+     * is not.
+     *
+     * @param maxDay  the latest due day that could be past in any zone, the day after the
+     *                server's own
      * @param open    the statuses that still count as waiting
      * @param rolling the cadences that can name a next round
      * @param limit   how many to return
@@ -150,17 +158,17 @@ public interface TaskRepository extends JpaRepository<Task, Long>, JpaSpecificat
     @Query("""
             select t.uid from Task t
             where t.isActive = true
-              and t.nextDueDate is not null
-              and t.nextDueDate < :cutoff
+              and t.dueDate is not null
+              and t.dueDate <= :maxDay
               and t.status in :open
               and (t.recurrenceType in :rolling
                    or not exists (select 1 from TaskCompletion tc
                                   where tc.task = t
-                                    and tc.dueDate = t.nextDueDate
+                                    and tc.dueDate = t.dueDate
                                     and tc.isActive = true))
-            order by t.nextDueDate, t.idTask
+            order by t.dueDate, t.dueTime nulls last, t.idTask
             """)
-    List<String> findUidsWithRoundPast(LocalDateTime cutoff, Collection<TaskStatus> open,
+    List<String> findUidsWithRoundPast(LocalDate maxDay, Collection<TaskStatus> open,
                                        Collection<RecurrenceType> rolling, Limit limit);
 
     /**

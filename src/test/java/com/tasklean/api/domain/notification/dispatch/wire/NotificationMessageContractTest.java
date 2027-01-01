@@ -23,7 +23,8 @@ import tools.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -143,7 +144,9 @@ class NotificationMessageContractTest {
                 .groupUid("grp-1").groupName("Apartment 4B")
                 .actorMemberUid("gm-1").actorName("Alice")
                 .taskUid("tsk-1").taskName("Take the bins out")
-                .dueDate(LocalDateTime.of(2026, 12, 14, 20, 0))
+                .dueDate(LocalDate.of(2026, 12, 14))
+                .dueTime(LocalTime.of(20, 0))
+                .dueZone("Europe/Ljubljana")
                 .recurrenceType(RecurrenceType.WEEKLY)
                 .targetMemberUid("gm-2").targetName("Bob")
                 .stakeMemberUids(Set.of("gm-1", "gm-2"))

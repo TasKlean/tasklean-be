@@ -17,6 +17,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -81,7 +83,11 @@ class TaskBoardSpecsTest {
 
         // The status half is the rule: without it a chore completed late stays on the overdue
         // board for good, and an archived one never leaves it.
-        verify(cb).lessThan(root.get("nextDueDate"), now);
+        verify(cb).lessThan(root.get("dueDate"), now.toLocalDate());
+        // The same-day half: a task is late once its own time of day has gone by, and one with no
+        // time is never late on its own day.
+        verify(cb).lessThan(root.get("dueTime"), now.toLocalTime());
+        verify(cb).isNotNull(root.get("dueTime"));
         verify(root.get("status")).in(TaskStatus.OPEN);
         verify(cb, never()).not(any());
     }
@@ -93,8 +99,9 @@ class TaskBoardSpecsTest {
         // The negation alone is not enough: comparing a null due date yields unknown, and NOT
         // unknown is still unknown, so an undated chore falls out of both sides of its own filter.
         verify(cb).not(any());
-        verify(cb).isNull(root.get("nextDueDate"));
-        verify(cb).or(any(), any());
+        verify(cb).isNull(root.get("dueDate"));
+        // Twice: once for the two ways a task is late, once to let an undated one through.
+        verify(cb, times(2)).or(any(), any());
     }
 
     @Test
@@ -154,8 +161,9 @@ class TaskBoardSpecsTest {
         TaskBoardSpecs.ordered(TaskSort.DUE_DESC).toPredicate(root, query, cb);
 
         // Postgres puts nulls first on DESC, so an undated chore would lead a "latest due" board.
-        verify(cb).isNull(root.get("nextDueDate"));
-        verify(cb).desc(root.get("nextDueDate"));
+        // Criteria has no NULLS LAST, so the rank is a CASE ordered ahead of the column itself.
+        verify(cb, atLeastOnce()).selectCase();
+        verify(cb).desc(root.get("dueDate"));
     }
 
     @Test
@@ -183,7 +191,7 @@ class TaskBoardSpecsTest {
     void ordered_noSortAsked_fallsBackToSoonestDue() {
         TaskBoardSpecs.ordered(null).toPredicate(root, query, cb);
 
-        verify(cb).asc(root.get("nextDueDate"));
+        verify(cb).asc(root.get("dueDate"));
     }
 
     @Test

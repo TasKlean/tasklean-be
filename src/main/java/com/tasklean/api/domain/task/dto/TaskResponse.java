@@ -5,11 +5,14 @@ import com.tasklean.api.domain.tag.dto.TagResponse;
 import com.tasklean.api.domain.task.RecurrenceType;
 import com.tasklean.api.domain.task.Task;
 import com.tasklean.api.domain.task.TaskPriority;
+import com.tasklean.api.domain.task.TaskDue;
 import com.tasklean.api.domain.task.TaskStatus;
 import com.tasklean.api.domain.groupmember.dto.MemberSummaryResponse;
 import lombok.*;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 
 /**
@@ -30,7 +33,10 @@ public class TaskResponse {
     private String description;
     private TaskPriority priority;
     private RecurrenceType recurrenceType;
-    private LocalDateTime nextDueDate;
+    private LocalDate dueDate;
+
+    /** Null where no time of day was chosen, which means the task is due sometime that day. */
+    private LocalTime dueTime;
     private Boolean requiresPhotoProof;
 
     private String photoUid;
@@ -75,7 +81,8 @@ public class TaskResponse {
                 .description(task.getDescription())
                 .priority(task.getPriority())
                 .recurrenceType(task.getRecurrenceType())
-                .nextDueDate(task.getNextDueDate())
+                .dueDate(task.getDueDate())
+                .dueTime(task.getDueTime())
                 .requiresPhotoProof(task.getRequiresPhotoProof())
                 .photoUid(task.getPhotoUid())
                 .photoSignedUrl(photoSignedUrl)
@@ -95,11 +102,10 @@ public class TaskResponse {
     }
 
 
-    // One definition of late, shared with the board's filter: only a chore still waiting to be
-    // done can be late, and an undated one has nothing to be late for.
-    private static boolean overdue(Task task, LocalDateTime now) {
-        return task.getNextDueDate() != null
-                && task.getNextDueDate().isBefore(now)
-                && TaskStatus.OPEN.contains(task.getStatus());
+    // Only a task still waiting to be done can be late, and an undated one has nothing to be late
+    // for. What "past" means is TaskDue's, shared with the board's filter and the sweep.
+    private static boolean overdue(Task task, LocalDateTime localNow) {
+        return TaskStatus.OPEN.contains(task.getStatus())
+                && TaskDue.isPast(task.getDueDate(), task.getDueTime(), localNow);
     }
 }

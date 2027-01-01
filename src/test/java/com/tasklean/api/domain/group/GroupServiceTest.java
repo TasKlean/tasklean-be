@@ -488,7 +488,7 @@ class GroupServiceTest {
     }
 
     @Test
-    void updateGroup_keepTaskTimes_movesTheTasksFromTheZoneTheGroupHad() {
+    void updateGroup_keepTaskTimes_leavesEveryTaskWhereItIs() {
         Group existing = group();
         GroupRequest moved = updateRequest();
         moved.setTimeZone("America/New_York");
@@ -498,15 +498,15 @@ class GroupServiceTest {
 
         groupService.updateGroup("grp-1", moved, 1L);
 
-        // The zone the stored moments were written against, read before the tracked sets replaced
-        // it: handed the new one there would be nothing to convert from.
-        verify(taskTimeZoneShift).keepTimesOfDay(existing, "Europe/Ljubljana");
+        // A due date is stored as the day and time somebody typed, so keeping the times of day
+        // needs no work at all - they already read the same on the new zone.
+        verify(taskTimeZoneShift, never()).keepMoments(any(), any());
         assertThat(capturedChanges().entries())
                 .contains(AuditFieldChange.shown("keepTaskTimes", null, true));
     }
 
     @Test
-    void updateGroup_keepTaskTimesAbsent_leavesTheTasksWhereTheyAre() {
+    void updateGroup_keepTaskTimesAbsent_movesTheTasksFromTheZoneTheGroupHad() {
         Group existing = group();
         GroupRequest moved = updateRequest();
         moved.setTimeZone("America/New_York");
@@ -515,9 +515,12 @@ class GroupServiceTest {
 
         groupService.updateGroup("grp-1", moved, 1L);
 
-        // Absent means no, so the moments stay and each task reads at a different hour.
-        verify(taskTimeZoneShift, never()).keepTimesOfDay(any(), any());
-        assertThat(capturedChanges().fields()).doesNotContain("keepTaskTimes");
+        // Absent means no, so the moments are kept and each task reads at a different hour. The
+        // previous zone is read before the tracked sets replace it: handed the new one there would
+        // be nothing to convert from.
+        verify(taskTimeZoneShift).keepMoments(existing, "Europe/Ljubljana");
+        assertThat(capturedChanges().entries())
+                .contains(AuditFieldChange.shown("keepTaskTimes", null, false));
     }
 
     @Test
@@ -531,7 +534,8 @@ class GroupServiceTest {
         groupService.updateGroup("grp-1", same, 1L);
 
         // An edit form sends the flag with every save, so the zone having moved is the condition.
-        verify(taskTimeZoneShift, never()).keepTimesOfDay(any(), any());
+        verify(taskTimeZoneShift, never()).keepMoments(any(), any());
+        assertThat(capturedChanges().fields()).doesNotContain("keepTaskTimes");
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.tasklean.api.domain.task.TaskAssignmentReset;
 import com.tasklean.api.domain.task.TaskNotifications;
 import com.tasklean.api.domain.task.Task;
 import com.tasklean.api.domain.task.TaskRepository;
+import com.tasklean.api.domain.task.TaskDue;
 import com.tasklean.api.domain.task.TaskStatus;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Limit;
@@ -22,6 +23,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
@@ -57,6 +59,7 @@ public class TaskMissSweeper {
     private final AuditLogService auditLogService;
     private final TaskSweepProperties properties;
     private final GroupClock groupClock;
+    private final TaskDue taskDue;
     private final Clock clock;
 
     // One transaction per chore, through a template rather than @Transactional: calling an
@@ -71,6 +74,7 @@ public class TaskMissSweeper {
                            AuditLogService auditLogService,
                            TaskSweepProperties properties,
                            GroupClock groupClock,
+                           TaskDue taskDue,
                            Clock clock,
                            PlatformTransactionManager transactionManager) {
         this.taskRepository = taskRepository;
@@ -81,6 +85,7 @@ public class TaskMissSweeper {
         this.auditLogService = auditLogService;
         this.properties = properties;
         this.groupClock = groupClock;
+        this.taskDue = taskDue;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -91,7 +96,7 @@ public class TaskMissSweeper {
     @Scheduled(fixedRate = 30 * 60 * 1000)
     public void sweepMissedRounds() {
         List<String> uids = taskRepository.findUidsWithRoundPast(
-                cutoff(), TaskStatus.OPEN, ROLLING, Limit.of(properties.getBatch()));
+                latestDayPastAnywhere(), TaskStatus.OPEN, ROLLING, Limit.of(properties.getBatch()));
         if (uids.isEmpty()) {
             return;
         }
@@ -126,8 +131,8 @@ public class TaskMissSweeper {
         int steps = 0;
         boolean rolled = false;
         boolean handedBack = false;
-        while (steps++ < properties.getMaxRoundsPerTask() && isPast(task.getNextDueDate())) {
-            LocalDateTime due = task.getNextDueDate();
+        while (steps++ < properties.getMaxRoundsPerTask() && isPast(task)) {
+            LocalDate due = task.getDueDate();
             // Already there when the round was recorded before the sweep reached it, or when an
             // admin moved the anchor back onto one. Writing anyway would breach uq_tc_task_due.
             if (!taskCompletionRepository.existsByTaskIdTaskAndDueDateAndIsActiveTrue(
@@ -149,21 +154,21 @@ public class TaskMissSweeper {
             // owner too - a chore is not shed by being ignored, it returns to whose it is.
             handedBack |= assignmentReset.toDefault(task);
 
-            LocalDateTime next = nextRound(task, due);
+            LocalDate next = nextRound(task, due);
             // The anchor stays on the missed round until its successor comes due. That is what
             // keeps it recordable: a chore done late lands on the round it was actually for,
             // reusing the row written here rather than being refused as not yet due.
-            if (next == null || groupClock.dayOf(group, next).isAfter(groupClock.today(group))) {
+            if (next == null || next.isAfter(groupClock.today(group))) {
                 break;
             }
-            task.setNextDueDate(next);
+            task.setDueDate(next);
             rolled = true;
         }
 
         if (written > 0 || rolled || handedBack) {
             taskRepository.save(task);
             log.info("Rounds written off: taskUid={} rounds={} nextDue={}",
-                    task.getUid(), written, task.getNextDueDate());
+                    task.getUid(), written, task.getDueDate());
         }
         return written;
     }
@@ -171,16 +176,15 @@ public class TaskMissSweeper {
     // Null when the chore has no next round to roll to, which leaves its anchor where it is and
     // so leaves it recordable for good. A custom rule has no arithmetic yet, and calling for it
     // would throw and cost the chore its whole sweep.
-    private LocalDateTime nextRound(Task task, LocalDateTime due) {
+    private LocalDate nextRound(Task task, LocalDate due) {
         return ROLLING.contains(task.getRecurrenceType())
-                ? recurrenceSchedule.next(task.getRecurrenceType(), task.getRecurrencePattern(),
-                        due, task.getGroup())
+                ? recurrenceSchedule.next(task.getRecurrenceType(), task.getRecurrencePattern(), due)
                 : null;
     }
 
     // Attributed to whoever was on the hook, and to nobody when the chore was unassigned - a miss
     // then belongs to no one in particular. No minutes: the work did not happen.
-    private TaskCompletion missFor(Task task, LocalDateTime due) {
+    private TaskCompletion missFor(Task task, LocalDate due) {
         return TaskCompletion.builder()
                 .uid(UUID.randomUUID().toString())
                 .task(task)
@@ -196,17 +200,27 @@ public class TaskMissSweeper {
     private boolean sweepable(Task task) {
         return Boolean.TRUE.equals(task.getIsActive())
                 && TaskStatus.OPEN.contains(task.getStatus())
-                && isPast(task.getNextDueDate());
+                && isPast(task);
     }
 
-    // By instant, the grace past the due moment: the app sends a real deadline. The same everywhere,
-    // which is what lets the work list ask one zone-free question for every group at once.
-    private boolean isPast(LocalDateTime dueDate) {
-        return dueDate != null && dueDate.isBefore(cutoff());
+    // By instant, the grace past the deadline: the app sends a real one, and a task with no time of
+    // day is not past until its day has ended. The deadline is built on the group's own clock, so
+    // this is the check the widened work list leaves to be settled per task.
+    private boolean isPast(Task task) {
+        return task.getDueDate() != null
+                && taskDue.deadlineOf(task.getGroup(), task.getDueDate(), task.getDueTime())
+                        .isBefore(cutoff());
     }
 
     // The same comparison the work list makes, so the two cannot disagree about one round.
     private LocalDateTime cutoff() {
         return LocalDateTime.now(clock).minus(properties.getGrace());
+    }
+
+    // The widest due day that could already be past somewhere. Zones run from UTC-12 to UTC+14, so
+    // no group's calendar is ever more than a day ahead of the server's - which is what lets the
+    // work list stay one query for every group at once.
+    private LocalDate latestDayPastAnywhere() {
+        return LocalDate.now(clock).plusDays(1);
     }
 }

@@ -125,12 +125,12 @@ ON CONFLICT DO NOTHING;
 -- ============================================================================
 
 -- Apartment 4B tasks (created by Alice the admin, various assignments)
-INSERT INTO task (uid, name, description, priority, recurrence_type, recurrence_pattern, next_due_date,
+INSERT INTO task (uid, name, description, priority, recurrence_type, recurrence_pattern, due_date, due_time,
                   requires_photo_proof, estimated_time_minutes, status, group_id, created_by, assigned_to, category_id)
 VALUES
     -- Weekly kitchen clean, assigned to Bob, recurring
     ('e26d3a60-e882-4249-9435-7f5ae8a08c30', 'Clean kitchen counters', 'Wipe down all counters and stovetop', 'HIGH', 'WEEKLY',
-     NULL, NOW() + INTERVAL '3 days', FALSE, 20, 'TODO',
+     NULL, (NOW() + INTERVAL '3 days')::date, TIME '18:00', FALSE, 20, 'TODO',
      (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001'),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'alice@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'bob@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
@@ -139,7 +139,7 @@ VALUES
     -- Bathroom deep clean, assigned to Charlie, requires photo proof
     ('79b4c0c6-567f-464c-b7c8-20c03121a111', 'Deep clean bathroom', 'Scrub tiles, clean toilet, mop floor', 'MEDIUM', 'MONTHLY',
      jsonb_build_object('dayOfMonth', EXTRACT(DAY FROM NOW() + INTERVAL '10 days')::int),
-     NOW() + INTERVAL '10 days', TRUE, 45, 'TODO',
+     (NOW() + INTERVAL '10 days')::date, NULL, TRUE, 45, 'TODO',
      (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001'),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'alice@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'charlie@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
@@ -147,7 +147,7 @@ VALUES
 
     -- Vacuuming, assigned to Alice herself, in progress
     ('60e1f1e7-82a8-49f7-ab7b-d334344e8245', 'Vacuum living room', 'Vacuum carpet and under furniture', 'LOW', 'WEEKLY',
-     NULL, NOW() + INTERVAL '1 day', FALSE, 15, 'IN_PROGRESS',
+     NULL, (NOW() + INTERVAL '1 day')::date, TIME '09:30', FALSE, 15, 'IN_PROGRESS',
      (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001'),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'alice@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'alice@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
@@ -155,7 +155,7 @@ VALUES
 
     -- One-off task, no recurrence, completed
     ('452b89e0-6cd5-4293-a8dd-916440b470cf', 'Fix leaky faucet', 'Kitchen sink drips when turned off', 'HIGH', NULL,
-     NULL, NULL, FALSE, 30, 'COMPLETED',
+     NULL, NULL, NULL, FALSE, 30, 'COMPLETED',
      (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001'),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'bob@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'bob@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
@@ -163,20 +163,28 @@ VALUES
 
     -- Archived task
     ('b431c977-ff46-4c37-85ef-3368b1d76ecf', 'Replace air freshener', 'Bathroom air freshener ran out', 'LOW', NULL,
-     NULL, NULL, FALSE, 5, 'ARCHIVED',
+     NULL, NULL, NULL, FALSE, 5, 'ARCHIVED',
      (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001'),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'charlie@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
      NULL,
-     (SELECT id_category FROM category WHERE name = 'Bathroom' AND group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')))
+     (SELECT id_category FROM category WHERE name = 'Bathroom' AND group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001'))),
+
+    -- Already past: the only task here the miss sweep has work to do on
+    ('c5f0e4a2-1b83-4f67-9d21-8ae45c0b7714', 'Take the bins out', 'Kerbside collection is early', 'HIGH', NULL,
+     NULL, (NOW() - INTERVAL '2 days')::date, TIME '08:00', FALSE, 10, 'TODO',
+     (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001'),
+     (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'alice@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
+     (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'bob@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'APT4B001')),
+     NULL)
 ON CONFLICT DO NOTHING;
 
 -- Family Home tasks (created by Charlie the admin)
-INSERT INTO task (uid, name, description, priority, recurrence_type, recurrence_pattern, next_due_date,
+INSERT INTO task (uid, name, description, priority, recurrence_type, recurrence_pattern, due_date, due_time,
                   requires_photo_proof, estimated_time_minutes, status, group_id, created_by, assigned_to, category_id)
 VALUES
     -- Daily morning task
     ('d090bf88-ec34-48c8-8d37-e9c6a0412c3f', 'Make beds', 'Make all beds in the house', 'MEDIUM', 'DAILY',
-     NULL, NOW() + INTERVAL '1 day', FALSE, 10, 'TODO',
+     NULL, (NOW() + INTERVAL '1 day')::date, TIME '07:00', FALSE, 10, 'TODO',
      (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002'),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'charlie@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'alice@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
@@ -184,7 +192,7 @@ VALUES
 
     -- Weekend outdoor task with photo proof
     ('8650837b-dd07-4d5c-85d3-1106f121f3bf', 'Mow the lawn', 'Front and back yard', 'HIGH', 'WEEKLY',
-     NULL, NOW() + INTERVAL '5 days', TRUE, 60, 'TODO',
+     NULL, (NOW() + INTERVAL '5 days')::date, TIME '10:00', TRUE, 60, 'TODO',
      (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002'),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'charlie@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'charlie@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
@@ -192,10 +200,19 @@ VALUES
 
     -- Unassigned task, no category
     ('1a8a71dc-7df7-4d04-a8ef-614002c1f305', 'Organize garage', 'Sort tools and storage boxes', 'LOW', NULL,
-     NULL, NULL, FALSE, 120, 'TODO',
+     NULL, NULL, NULL, FALSE, 120, 'TODO',
      (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002'),
      (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'charlie@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
      NULL,
+     NULL),
+
+    -- Due late in a zone behind UTC, so the group's day and the server's disagree - the
+    -- shape every "which day is this" rule used to get wrong.
+    ('7f3d9b15-62ac-4e08-b4d6-2c91f05ae833', 'Lock up for the night', 'Doors, windows, porch light', 'MEDIUM', 'DAILY',
+     NULL, (NOW() + INTERVAL '2 days')::date, TIME '23:30', FALSE, 5, 'TODO',
+     (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002'),
+     (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'charlie@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
+     (SELECT gm.id_group_member FROM group_member gm JOIN "user" u ON gm.user_id = u.id_user WHERE u.email = 'charlie@example.com' AND gm.group_id = (SELECT id_group FROM "group" WHERE invite_code = 'FAMLY002')),
      NULL)
 ON CONFLICT DO NOTHING;
 
@@ -238,7 +255,7 @@ WHERE t.name = 'Fix leaky faucet'
 AND NOT EXISTS (SELECT 1 FROM task_completion tc WHERE tc.task_id = t.id_task AND tc.completion_note = 'Fixed with new washer from hardware store');
 
 INSERT INTO task_completion (uid, due_date, outcome, minutes, completion_photo_uid, completion_note, date_completed, task_id, group_member_id)
-SELECT gen_random_uuid()::text, NOW() - INTERVAL '8 days', 'DONE', 20, NULL, 'Counters wiped and stovetop scrubbed', NOW() - INTERVAL '7 days',
+SELECT gen_random_uuid()::text, (NOW() - INTERVAL '8 days')::date, 'DONE', 20, NULL, 'Counters wiped and stovetop scrubbed', NOW() - INTERVAL '7 days',
        t.id_task, gm.id_group_member
 FROM task t
 JOIN group_member gm ON gm.user_id = (SELECT id_user FROM "user" WHERE email = 'bob@example.com')
@@ -247,7 +264,7 @@ WHERE t.name = 'Clean kitchen counters'
 AND NOT EXISTS (SELECT 1 FROM task_completion tc WHERE tc.task_id = t.id_task AND tc.completion_note = 'Counters wiped and stovetop scrubbed');
 
 INSERT INTO task_completion (uid, due_date, outcome, minutes, completion_photo_uid, completion_note, date_completed, task_id, group_member_id)
-SELECT gen_random_uuid()::text, NOW() - INTERVAL '30 days', 'DONE', 45, NULL, 'Monthly deep clean done', NOW() - INTERVAL '30 days',
+SELECT gen_random_uuid()::text, (NOW() - INTERVAL '30 days')::date, 'DONE', 45, NULL, 'Monthly deep clean done', NOW() - INTERVAL '30 days',
        t.id_task, gm.id_group_member
 FROM task t
 JOIN group_member gm ON gm.user_id = (SELECT id_user FROM "user" WHERE email = 'charlie@example.com')
@@ -308,7 +325,8 @@ SELECT gen_random_uuid()::text, 'ROUND_COMPLETED',
            'groupUid', g.uid, 'groupName', g.name,
            'actorMemberUid', actor.uid, 'actorName', 'Bob',
            'taskUid', t.uid, 'taskName', t.name,
-           'dueDate', to_char(NOW() - INTERVAL '2 days', 'YYYY-MM-DD"T"HH24:MI:SS'),
+           'dueDate', to_char(NOW() - INTERVAL '2 days', 'YYYY-MM-DD'),
+           'dueZone', g.time_zone,
            'stakeMemberUids', jsonb_build_array(recipient.uid)),
        TRUE, NOW() - INTERVAL '2 days',
        recipient.user_id
@@ -329,7 +347,8 @@ SELECT gen_random_uuid()::text, 'TASK_DUE_SOON',
            'groupUid', g.uid, 'groupName', g.name,
            'taskUid', t.uid, 'taskName', t.name,
            'targetMemberUid', target.uid, 'targetName', 'Charlie',
-           'dueDate', to_char(NOW() + INTERVAL '2 days', 'YYYY-MM-DD"T"HH24:MI:SS')),
+           'dueDate', to_char(NOW() + INTERVAL '2 days', 'YYYY-MM-DD'),
+           'dueTime', '10:00', 'dueZone', g.time_zone),
        FALSE, NULL,
        target.user_id
 FROM "group" g
@@ -404,8 +423,19 @@ AND NOT EXISTS (SELECT 1 FROM audit_log WHERE action = 'CREATE' AND entity_type 
 -- USER SETTINGS (only Alice has saved settings; Bob and Charlie exercise the
 -- lazy default path, where a read returns the defaults with no row present)
 -- ============================================================================
-INSERT INTO user_settings (user_id, theme, locale)
-SELECT id_user, 'DARK', 'SL' FROM "user" WHERE email = 'alice@example.com'
+-- Alice pins her zone and keeps quiet hours that run past midnight, which is the case a plain
+-- between-test answers false for at every minute.
+INSERT INTO user_settings (user_id, theme, locale, time_zone, tz_device_fixed,
+                           quiet_hours_start, quiet_hours_end)
+SELECT id_user, 'DARK', 'SL', 'Europe/Ljubljana', TRUE, TIME '22:00', TIME '07:00'
+FROM "user" WHERE email = 'alice@example.com'
+ON CONFLICT (user_id) DO NOTHING;
+
+-- Charlie reads in a zone of his own that is not his group's, which is what makes a notification's
+-- due time something to convert rather than copy. Unpinned, so the app keeps it current.
+INSERT INTO user_settings (user_id, time_zone, tz_device_fixed)
+SELECT id_user, 'America/New_York', FALSE
+FROM "user" WHERE email = 'charlie@example.com'
 ON CONFLICT (user_id) DO NOTHING;
 
 -- ============================================================================

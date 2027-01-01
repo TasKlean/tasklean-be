@@ -7,19 +7,26 @@ import com.tasklean.api.domain.auditlog.AuditFieldChange;
 import com.tasklean.api.domain.notificationsettings.ChannelOverride;
 import com.tasklean.api.domain.notificationsettings.MemberNotificationSettings;
 import com.tasklean.api.domain.notificationsettings.NotificationOverrides;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -89,6 +96,32 @@ class StoredDocumentContractTest {
                 .isEmpty();
     }
 
+    @ParameterizedTest
+    @MethodSource("storedDocuments")
+    void storedDocument_componentTypesMatchTheRegister(Class<?> document) {
+        // The three cases above round-trip a record against itself, which a component whose type changed
+        // does perfectly - nothing there compares the record to what is already in the column. So the
+        // types are written down: change one and this fails until the migration converting every
+        // column holding this document lands with it. V48 is what the absence of this cost.
+        Map<String, String> registered = REGISTER.getOrDefault(document.getSimpleName(), Map.of());
+
+        assertThat(componentTypesOf(document))
+                .as("%s is stored, so changing a component's type orphans every row already "
+                        + "holding the old one. Convert them in a migration, then record the new "
+                        + "type in %s", document.getSimpleName(), REGISTER_PATH)
+                .isEqualTo(registered);
+    }
+
+    @Test
+    void register_namesExactlyTheStoredDocuments() {
+        List<String> stored = storedDocuments().map(Class::getSimpleName).toList();
+
+        assertThat(REGISTER.keySet())
+                .as("%s and the list above must name the same documents, or one of them is "
+                        + "being kept up to date alone", REGISTER_PATH)
+                .containsExactlyInAnyOrderElementsOf(stored);
+    }
+
     // Built the way Hibernate builds its own, so this test fails on exactly what a stored row
     // would fail on. Jackson 3: the format mapper is pinned to it in application.properties.
     private static final ObjectMapper HIBERNATE_MAPPER = JsonMapper.builder().build();
@@ -121,6 +154,12 @@ class StoredDocumentContractTest {
         if (type == LocalDateTime.class) {
             return LocalDateTime.of(2026, 1, 1, 12, 0);
         }
+        if (type == LocalDate.class) {
+            return LocalDate.of(2026, 1, 1);
+        }
+        if (type == LocalTime.class) {
+            return LocalTime.of(12, 0);
+        }
         if (type == int.class || type == Integer.class) {
             return 3;
         }
@@ -143,5 +182,31 @@ class StoredDocumentContractTest {
         throw new AssertionError("No sample for " + type.getName() + " on "
                 + component.getDeclaringRecord().getSimpleName()
                 + " - add one, so the round-trip really exercises that type");
+    }
+
+    private static final String REGISTER_PATH = "/stored-document-shapes.json";
+
+    private static final Map<String, Map<String, String>> REGISTER = readRegister();
+
+    private static Map<String, Map<String, String>> readRegister() {
+        try (InputStream register = StoredDocumentContractTest.class.getResourceAsStream(REGISTER_PATH)) {
+            return HIBERNATE_MAPPER.readValue(register, new TypeReference<>() {
+            });
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not read " + REGISTER_PATH, e);
+        }
+    }
+
+    // Package qualifiers dropped, so the register reads as the source does and a person can keep
+    // it current by eye. A simple name is enough to tell one type from another here.
+    private static final Pattern PACKAGE = Pattern.compile("(\\b[a-z][\\w]*\\.)+");
+
+    private static Map<String, String> componentTypesOf(Class<?> document) {
+        Map<String, String> types = new LinkedHashMap<>();
+        for (RecordComponent component : document.getRecordComponents()) {
+            types.put(component.getName(), PACKAGE.matcher(component.getGenericType().getTypeName())
+                    .replaceAll(""));
+        }
+        return types;
     }
 }

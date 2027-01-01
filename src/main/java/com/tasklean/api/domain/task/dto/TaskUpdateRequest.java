@@ -1,5 +1,7 @@
 package com.tasklean.api.domain.task.dto;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
 import com.tasklean.api.common.validation.FieldLimits;
 import com.tasklean.api.domain.task.RecurrenceType;
 import com.tasklean.api.domain.task.TaskPriority;
@@ -8,9 +10,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.*;
-import org.springframework.format.annotation.DateTimeFormat;
 
-import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
@@ -37,12 +37,13 @@ public class TaskUpdateRequest {
     private RecurrenceType recurrenceType;
 
     /**
-     * When the task is next due. Required for a recurring task, since it is the schedule's only
-     * anchor — a weekly chore recurs on whichever day this falls on. Carries an offset so the
-     * stored UTC instant is the one the caller meant.
+     * The day the task is next due, on the group's own clock. Required for a recurring task, since
+     * it is the schedule's only anchor — a weekly task recurs on whichever day this falls on.
      */
-    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
-    private OffsetDateTime nextDueDate;
+    private LocalDate dueDate;
+
+    /** The time of day it is due. Omitted, the task is due sometime that day. */
+    private LocalTime dueTime;
 
     private Boolean requiresPhotoProof;
 

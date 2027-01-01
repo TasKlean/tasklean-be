@@ -10,6 +10,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 
 import java.lang.reflect.Method;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -147,7 +148,7 @@ class LazyFetchContractTest {
         assertThat(TaskCompletionRepository.class.getMethod("findLatestByTask", Long.class)
                 .getAnnotation(EntityGraph.class)).isNull();
         assertThat(TaskCompletionRepository.class.getMethod(
-                "findByTaskIdTaskAndDueDateAndIsActiveTrue", Long.class, LocalDateTime.class)
+                "findByTaskIdTaskAndDueDateAndIsActiveTrue", Long.class, LocalDate.class)
                 .getAnnotation(EntityGraph.class)).isNull();
     }
 

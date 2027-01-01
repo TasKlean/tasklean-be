@@ -10,6 +10,8 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Map;
 
 @Entity
@@ -50,8 +52,12 @@ public class Task extends BaseEntity {
     @Column(name = "recurrence_pattern", columnDefinition = "jsonb")
     private Map<String, Object> recurrencePattern;
 
-    @Column(name = "next_due_date")
-    private LocalDateTime nextDueDate;
+    @Column(name = "due_date")
+    private LocalDate dueDate;
+
+    // Null is the absence itself - the task is due that day with no time of day attached.
+    @Column(name = "due_time")
+    private LocalTime dueTime;
 
     @Builder.Default
     @Column(name = "requires_photo_proof", nullable = false)

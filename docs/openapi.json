@@ -5949,8 +5949,17 @@
           },
           "dueDate" : {
             "type" : "string",
-            "format" : "date-time",
-            "description" : "the round's due instant"
+            "format" : "date",
+            "description" : "the day the round was due, on the clock named by <code>dueZone</code>"
+          },
+          "dueTime" : {
+            "type" : "string",
+            "format" : "time-local",
+            "description" : "the time of day it was due, or null where none was chosen"
+          },
+          "dueZone" : {
+            "type" : "string",
+            "description" : "the IANA zone the two above are written on, so a reader needs no lookup"
           },
           "groupName" : {
             "type" : "string",
@@ -6466,7 +6475,7 @@
           },
           "dueDate" : {
             "type" : "string",
-            "format" : "date-time"
+            "format" : "date"
           },
           "minutes" : {
             "type" : "integer",
@@ -6480,12 +6489,16 @@
             "type" : "string",
             "description" : "A short-lived URL the proof picture can be read from, signed into this answer because the\n read that produced it already proved the right to see it. Null where there is none, or\n where it could not be signed. Never stored - it expires."
           },
+          "taskDueDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "taskDueTime" : {
+            "type" : "string",
+            "format" : "time-local"
+          },
           "taskName" : {
             "type" : "string"
-          },
-          "taskNextDueDate" : {
-            "type" : "string",
-            "format" : "date-time"
           },
           "taskStatus" : {
             "type" : "string",
@@ -6528,6 +6541,16 @@
             "maxLength" : 2000,
             "minLength" : 0
           },
+          "dueDate" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The day the task is next due, on the group's own clock. Required for a recurring task, since\n it is the schedule's only anchor — a weekly task recurs on whichever day this falls on."
+          },
+          "dueTime" : {
+            "type" : "string",
+            "format" : "time-local",
+            "description" : "The time of day it is due. Omitted, the task is due sometime that day."
+          },
           "estimatedTimeMinutes" : {
             "type" : "integer",
             "format" : "int32",
@@ -6543,11 +6566,6 @@
             "type" : "string",
             "maxLength" : 255,
             "minLength" : 1
-          },
-          "nextDueDate" : {
-            "type" : "string",
-            "format" : "date-time",
-            "description" : "When the task is next due. Required for a recurring task, since it is the schedule's only\n anchor — a weekly chore recurs on whichever day this falls on. Carries an offset so the\n stored UTC instant is the one the caller meant."
           },
           "photoUid" : {
             "type" : "string",
@@ -6650,6 +6668,15 @@
           "description" : {
             "type" : "string"
           },
+          "dueDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "dueTime" : {
+            "type" : "string",
+            "format" : "time-local",
+            "description" : "Null where no time of day was chosen, which means the task is due sometime that day."
+          },
           "estimatedTimeMinutes" : {
             "type" : "integer",
             "format" : "int32"
@@ -6659,10 +6686,6 @@
           },
           "name" : {
             "type" : "string"
-          },
-          "nextDueDate" : {
-            "type" : "string",
-            "format" : "date-time"
           },
           "overdue" : {
             "type" : "boolean",
@@ -6761,6 +6784,16 @@
             "maxLength" : 2000,
             "minLength" : 0
           },
+          "dueDate" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The day the task is next due, on the group's own clock. Required for a recurring task, since\n it is the schedule's only anchor — a weekly task recurs on whichever day this falls on."
+          },
+          "dueTime" : {
+            "type" : "string",
+            "format" : "time-local",
+            "description" : "The time of day it is due. Omitted, the task is due sometime that day."
+          },
           "estimatedTimeMinutes" : {
             "type" : "integer",
             "format" : "int32",
@@ -6771,11 +6804,6 @@
             "type" : "string",
             "maxLength" : 255,
             "minLength" : 1
-          },
-          "nextDueDate" : {
-            "type" : "string",
-            "format" : "date-time",
-            "description" : "When the task is next due. Required for a recurring task, since it is the schedule's only\n anchor — a weekly chore recurs on whichever day this falls on. Carries an offset so the\n stored UTC instant is the one the caller meant."
           },
           "photoUid" : {
             "type" : "string",

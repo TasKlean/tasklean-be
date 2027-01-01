@@ -42,8 +42,8 @@ class AuditTrackedFieldsTest {
     void taskUpdateRequest_everyField_isClassified() {
         assertEveryFieldClassified(TaskUpdateRequest.class,
                 // Fixed tokens, a flag, a number and a date - nothing a person wrote.
-                Set.of("priority", "recurrenceType", "nextDueDate", "requiresPhotoProof",
-                        "estimatedTimeMinutes"),
+                Set.of("priority", "recurrenceType", "dueDate", "dueTime",
+                        "requiresPhotoProof", "estimatedTimeMinutes"),
                 // Free text, two associations whose values are a membership uid and a category id
                 // - neither says anything on its own - the tags, which are text as well, and the
                 // photo, a pointer that says nothing about what it points at.

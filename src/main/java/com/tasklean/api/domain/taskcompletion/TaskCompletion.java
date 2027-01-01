@@ -7,6 +7,7 @@ import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 
 /**
  * One scheduled instance of a task and what became of it. A recurring task accumulates a row per
@@ -31,9 +32,9 @@ public class TaskCompletion {
     @Column(name = "uid", unique = true, nullable = false, length = 500)
     private String uid;
 
-    /** The instance this row is for — null on a one-off task, which has no schedule. */
+    /** The day this round was for — null on a one-off task, which has no schedule. */
     @Column(name = "due_date")
-    private LocalDateTime dueDate;
+    private LocalDate dueDate;
 
     @Builder.Default
     @Enumerated(EnumType.STRING)

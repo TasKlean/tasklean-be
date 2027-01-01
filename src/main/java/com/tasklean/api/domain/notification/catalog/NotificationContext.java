@@ -7,7 +7,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.tasklean.api.domain.task.RecurrenceType;
 import lombok.Builder;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -31,7 +32,9 @@ import java.util.Set;
  * @param actorName       that person's name as it read at the time
  * @param taskUid         the task's public uid
  * @param taskName        the task's name as it read at the time
- * @param dueDate         the round's due instant
+ * @param dueDate         the day the round was due, on the clock named by {@code dueZone}
+ * @param dueTime         the time of day it was due, or null where none was chosen
+ * @param dueZone         the IANA zone the two above are written on, so a reader needs no lookup
  * @param recurrenceType  how the task repeats, for copy that names the period
  * @param targetMemberUid the membership the event happened to
  * @param targetName      that person's name as it read at the time
@@ -53,7 +56,9 @@ public record NotificationContext(
         String actorName,
         String taskUid,
         String taskName,
-        LocalDateTime dueDate,
+        LocalDate dueDate,
+        LocalTime dueTime,
+        String dueZone,
         // Read as null rather than thrown on, for the same reason the event is a string: a stored
         // document must outlive a value its enum no longer declares.
         @JsonFormat(with = JsonFormat.Feature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)

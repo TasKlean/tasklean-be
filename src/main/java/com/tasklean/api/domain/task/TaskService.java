@@ -14,6 +14,7 @@ import com.tasklean.api.domain.upload.UploadService;
 import com.tasklean.api.domain.category.Category;
 import com.tasklean.api.domain.category.CategoryRepository;
 import com.tasklean.api.domain.group.Group;
+import com.tasklean.api.domain.group.GroupClock;
 import com.tasklean.api.domain.group.GroupRepository;
 import com.tasklean.api.domain.groupmember.GroupMember;
 import com.tasklean.api.domain.groupmember.GroupMemberRepository;
@@ -38,10 +39,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -75,7 +74,7 @@ public class TaskService {
     private final AuditLogService auditLogService;
     private final UploadService uploadService;
     private final PhotoUrls photoUrls;
-    private final Clock clock;
+    private final GroupClock groupClock;
 
     /**
      * Returns one page of a household's task board, narrowed and ordered by the request.
@@ -89,9 +88,9 @@ public class TaskService {
     public TaskBoardPage getBoard(String groupUid, TaskBoardFilterRequest query) {
         Group group = activeGroup(groupUid);
         Page<Task> page = taskRepository.findAll(
-                taskBoardFilter.narrow(group.getIdGroup(), query), taskBoardFilter.pageFor(query));
+                taskBoardFilter.narrow(group, query), taskBoardFilter.pageFor(query));
 
-        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime now = groupClock.nowAt(group);
         Map<Long, List<Tag>> tags = tagsFor(page.getContent());
         // One lookup for the whole page: a board of a hundred chores signs its pictures in one
         // query rather than sending the client back for each.
@@ -140,7 +139,7 @@ public class TaskService {
     public TaskResponse getTaskByUid(String uid) {
         Task task = taskRepository.findDetailedByUidAndIsActiveTrue(uid)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.TASK_NOT_FOUND));
-        return TaskResponse.from(task, tagsOf(task), LocalDateTime.now(clock), photoUrlFor(task));
+        return TaskResponse.from(task, tagsOf(task), groupClock.nowAt(task.getGroup()), photoUrlFor(task));
     }
 
     /**
@@ -164,9 +163,9 @@ public class TaskService {
                 .filter(member -> Boolean.TRUE.equals(member.getIsActive()))
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorMessages.GROUP_MEMBER_NOT_FOUND));
 
-        dueDateRule.requireNotPast(request.getNextDueDate(), group);
-        LocalDateTime nextDueDate = utc(request.getNextDueDate());
-        requireDueDateForRecurrence(request.getRecurrenceType(), nextDueDate);
+        dueDateRule.requireTimeHasDate(request.getDueDate(), request.getDueTime());
+        dueDateRule.requireNotPast(request.getDueDate(), group);
+        requireDueDateForRecurrence(request.getRecurrenceType(), request.getDueDate());
         List<Tag> tags = tagResolver.resolve(group, request.getTagNames());
         GroupMember assignee = assigneeIn(group, request.getAssignedToUid());
         GroupMember owner = ownerIn(group, request.getDefaultAssigneeUid());
@@ -178,8 +177,9 @@ public class TaskService {
                 .priority(request.getPriority())
                 .recurrenceType(request.getRecurrenceType())
                 // Derived, never sent: a pattern a caller chose could contradict the due date.
-                .recurrencePattern(anchorFor(request.getRecurrenceType(), nextDueDate, group))
-                .nextDueDate(nextDueDate)
+                .recurrencePattern(anchorFor(request.getRecurrenceType(), request.getDueDate()))
+                .dueDate(request.getDueDate())
+                .dueTime(request.getDueTime())
                 .requiresPhotoProof(Boolean.TRUE.equals(request.getRequiresPhotoProof()))
                 .estimatedTimeMinutes(request.getEstimatedTimeMinutes())
                 .status(TaskStatus.TODO)
@@ -205,7 +205,7 @@ public class TaskService {
         }
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.CREATE,
                 auditMessage(saved.getName(), "created"), group);
-        return TaskResponse.from(saved, tags, LocalDateTime.now(clock), photoUrlFor(saved));
+        return TaskResponse.from(saved, tags, groupClock.nowAt(group), photoUrlFor(saved));
     }
 
     /**
@@ -232,9 +232,9 @@ public class TaskService {
 
         // Against the date the chore already has, not against today alone: an overdue chore must
         // stay editable, and a missed round keeps its anchor parked in the past by design.
-        dueDateRule.requireNotMovedIntoPast(request.getNextDueDate(), task.getNextDueDate(), group);
-        LocalDateTime nextDueDate = utc(request.getNextDueDate());
-        requireDueDateForRecurrence(request.getRecurrenceType(), nextDueDate);
+        dueDateRule.requireTimeHasDate(request.getDueDate(), request.getDueTime());
+        dueDateRule.requireNotMovedIntoPast(request.getDueDate(), task.getDueDate(), group);
+        requireDueDateForRecurrence(request.getRecurrenceType(), request.getDueDate());
 
         GroupMember caller = callersMembership(task, callerUserId);
         // Read before the tracked sets below apply anything, so it is still who had the task.
@@ -270,7 +270,8 @@ public class TaskService {
                 .setVisible("priority", task::getPriority, task::setPriority, request.getPriority())
                 .setVisible("recurrenceType", task::getRecurrenceType, task::setRecurrenceType,
                         request.getRecurrenceType())
-                .setVisible("nextDueDate", task::getNextDueDate, task::setNextDueDate, nextDueDate)
+                .setVisible("dueDate", task::getDueDate, task::setDueDate, request.getDueDate())
+                .setVisible("dueTime", task::getDueTime, task::setDueTime, request.getDueTime())
                 .setVisible("requiresPhotoProof", task::getRequiresPhotoProof, task::setRequiresPhotoProof,
                         Boolean.TRUE.equals(request.getRequiresPhotoProof()))
                 .setVisible("estimatedTimeMinutes", task::getEstimatedTimeMinutes,
@@ -303,8 +304,7 @@ public class TaskService {
 
         // Re-derived rather than tracked: the anchor is a restatement of the due date, so an entry
         // naming it would say the same thing twice.
-        task.setRecurrencePattern(
-                anchorFor(task.getRecurrenceType(), task.getNextDueDate(), task.getGroup()));
+        task.setRecurrencePattern(anchorFor(task.getRecurrenceType(), task.getDueDate()));
 
         Task saved = taskRepository.save(task);
         syncTags(saved, current, tags);
@@ -325,7 +325,7 @@ public class TaskService {
         }
         taskNotifications.updated(saved, caller, changes.fields());
 
-        return TaskResponse.from(saved, tags, LocalDateTime.now(clock), photoUrlFor(saved));
+        return TaskResponse.from(saved, tags, groupClock.nowAt(group), photoUrlFor(saved));
     }
 
     /**
@@ -361,7 +361,7 @@ public class TaskService {
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.TASK_CLAIMED,
                 auditMessage(saved.getName(), "claimed"), saved.getGroup(), changes);
         taskNotifications.claimed(saved, caller);
-        return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock), photoUrlFor(saved));
+        return TaskResponse.from(saved, tagsOf(saved), groupClock.nowAt(saved.getGroup()), photoUrlFor(saved));
     }
 
     /**
@@ -402,7 +402,7 @@ public class TaskService {
         if (assignee != null) {
             taskNotifications.assigned(saved, caller, assignee);
         }
-        return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock), photoUrlFor(saved));
+        return TaskResponse.from(saved, tagsOf(saved), groupClock.nowAt(saved.getGroup()), photoUrlFor(saved));
     }
 
     /**
@@ -464,7 +464,7 @@ public class TaskService {
         auditLogService.recordEvent(AuditEntityType.TASK, saved.getIdTask(), AuditAction.TASK_ARCHIVED,
                 auditMessage(saved.getName(), "archived"), saved.getGroup(), changes);
         taskNotifications.archived(saved, caller);
-        return TaskResponse.from(saved, tagsOf(saved), LocalDateTime.now(clock), photoUrlFor(saved));
+        return TaskResponse.from(saved, tagsOf(saved), groupClock.nowAt(saved.getGroup()), photoUrlFor(saved));
     }
 
     /**
@@ -496,8 +496,8 @@ public class TaskService {
 
     // A recurring task without a due date has no schedule to recur on, and nothing later would
     // give it one.
-    private void requireDueDateForRecurrence(RecurrenceType type, LocalDateTime nextDueDate) {
-        if (type != null && nextDueDate == null) {
+    private void requireDueDateForRecurrence(RecurrenceType type, LocalDate dueDate) {
+        if (type != null && dueDate == null) {
             throw new InvalidRequestException("A recurring task needs a due date to recur from");
         }
     }
@@ -560,9 +560,8 @@ public class TaskService {
         return tags.stream().map(Tag::getIdTag).sorted().toList();
     }
 
-    private Map<String, Object> anchorFor(RecurrenceType type, LocalDateTime nextDueDate,
-                                          Group group) {
-        return type == null ? null : recurrenceSchedule.anchorFor(type, nextDueDate, group);
+    private Map<String, Object> anchorFor(RecurrenceType type, LocalDate dueDate) {
+        return type == null ? null : recurrenceSchedule.anchorFor(type, dueDate);
     }
 
     /**
@@ -628,10 +627,6 @@ public class TaskService {
 
     // The column holds UTC with no zone of its own, so the caller's offset is applied here rather
     // than compared against it - the request states an instant, the column stores one.
-    private LocalDateTime utc(OffsetDateTime value) {
-        return value != null ? value.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime() : null;
-    }
-
     private static String auditMessage(String name, String verb) {
         return "Task \"" + name + "\" " + verb;
     }
